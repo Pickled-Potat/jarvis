@@ -1,8 +1,22 @@
-def route_intent(message: str) -> str:
-    message = message.lower()
+def route(message: str) -> str:
+    msg = message.lower().strip()
 
-    if any(word in message for word in ["open", "launch", "run "]):
-        return "tool"
-    if any(word in message for word in ["code", "python", "bug", "error", "fix"]):
-        return "code"
+    terminal_prefixes = [
+        "ls",
+        "pwd",
+        "cat",
+        "grep",
+        "head",
+        "tail",
+        "df",
+        "free",
+        "ps",
+        "uname",
+        "journalctl",
+        "systemctl",
+    ]
+
+    if any(msg.startswith(x) for x in terminal_prefixes):
+        return "terminal"
+
     return "chat"

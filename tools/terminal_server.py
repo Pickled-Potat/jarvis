@@ -3,8 +3,7 @@
 import subprocess
 import sys
 import json
-from action_logger import log_action
-
+from tools.action_logger import log_action
 # Commands safe to run without asking — read-only diagnostics only
 AUTO_APPROVED_PREFIXES = [
     "journalctl", "dmesg", "systemctl status", "systemctl list-units",
