@@ -67,7 +67,18 @@ or
 
 or
 
-{"type":"tool","tool":"browser","arguments":{"query":"..."}}
+{"type":"tool","tool":"browser","arguments":{
+"action":"open",
+"url":"https://..."
+}}
+
+or
+
+{"type":"tool","tool":"browser","arguments":{
+"action":"search",
+"engine":"google",
+"query":"..."
+}}
 """
                 },
                 {
