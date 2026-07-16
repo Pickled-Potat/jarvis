@@ -1,0 +1,41 @@
+"""Shared provider interfaces."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Protocol
+
+
+@dataclass(slots=True)
+class ProviderResponse:
+    """Normalised response returned by every provider."""
+
+    text: str
+    provider: str
+    model: str
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    finish_reason: str | None = None
+    raw: dict[str, Any] = field(default_factory=dict)
+
+
+class ProviderError(Exception):
+    """Base provider exception."""
+
+
+class ProviderTimeoutError(ProviderError):
+    """Provider timed out."""
+
+
+class ProviderRateLimitError(ProviderError):
+    """Provider hit a rate limit."""
+
+
+class Provider(Protocol):
+    """Contract every provider must satisfy."""
+
+    async def complete(
+        self,
+        messages: list[dict[str, str]],
+        **kwargs: Any,
+    ) -> ProviderResponse: ...

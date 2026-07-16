@@ -1,68 +1,79 @@
 import json
 import re
 
-from jarvis.models.ollama import chat
+from groq import Groq
+
+from jarvis.config import settings
+
+client = Groq(api_key=settings.GROQ_API_KEY)
+
 
 SHELL_HINTS = (
-    "ls", "pwd", "cat", "grep", "head", "tail", "df", "free", "ps",
-    "uname", "journalctl", "systemctl", "ip ", "whoami", "mkdir", "touch",
-    "rm", "cp", "mv", "find", "git ", "python ", "pip ",
+    "ls","pwd","cat","grep","head","tail",
+    "df","free","ps","uname","journalctl",
+    "systemctl","ip ","whoami","mkdir",
+    "touch","rm","cp","mv","find",
+    "git ","python ","pip ",
 )
 
-def _extract_json(text: str) -> dict | None:
-    match = re.search(r"\{.*\}", text, re.DOTALL)
-    if not match:
+
+def _extract_json(text: str):
+    m = re.search(r"\{.*\}", text, re.DOTALL)
+    if not m:
         return None
+
     try:
-        return json.loads(match.group(0))
+        return json.loads(m.group(0))
     except Exception:
         return None
 
-def decide_action(message: str) -> dict:
-    msg = message.strip().lower()
 
-    # Fast deterministic path for obvious shell commands.
+def decide_action(message: str):
+
+    msg = message.lower().strip()
+
+    # instant path
     if msg.startswith(SHELL_HINTS):
         return {
-            "type": "tool",
-            "tool": "terminal",
-            "arguments": {"command": message, "confirmed": False},
+            "type":"tool",
+            "tool":"terminal",
+            "arguments":{
+                "command":message,
+                "confirmed":False
+            }
         }
 
-    prompt = f"""
-You are the Jarvis planner.
+    completion = client.chat.completions.create(
+        model=settings.GROQ_MODEL,
+        temperature=0,
+        response_format={"type":"json_object"},
+        messages=[
+            {
+                "role":"system",
+                "content":"""
+You are Jarvis's planner.
 
-Return ONLY valid JSON and nothing else.
+Return ONLY JSON.
 
-If the user needs the terminal, return:
-{{"type":"tool","tool":"terminal","arguments":{{"command":"...","confirmed":false}}}}
+Examples:
 
-If no tool is needed, return:
-{{"type":"chat","response":"..."}} 
+{"type":"chat"}
 
-Rules:
-- Use terminal for shell commands, file inspection, git, and simple local OS actions.
-- Use chat for normal conversation.
-- Do not add markdown, code fences, or extra text.
+{"type":"tool","tool":"terminal","arguments":{"command":"ls","confirmed":false}}
+"""
+            },
+            {
+                "role":"user",
+                "content":message
+            }
+        ]
+    )
 
-User message:
-{message}
-""".strip()
+    raw = completion.choices[0].message.content
 
-    raw = chat(prompt)
     parsed = _extract_json(raw)
+
     if parsed is None:
-        return {"type": "chat", "response": raw}
+        return {"type":"chat"}
 
-    if parsed.get("type") == "tool" and parsed.get("tool") == "terminal":
-        args = parsed.get("arguments") or {}
-        if "command" not in args:
-            args["command"] = message
-        if "confirmed" not in args:
-            args["confirmed"] = False
-        return {"type": "tool", "tool": "terminal", "arguments": args}
-
-    if parsed.get("type") == "chat":
-        return {"type": "chat", "response": parsed.get("response", "")}
-
-    return {"type": "chat", "response": raw}
+    return parsed

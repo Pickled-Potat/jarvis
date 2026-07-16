@@ -4,24 +4,19 @@ import time
 from jarvis.core.planner import decide_action
 from jarvis.memory.store import build_context, remember
 from jarvis.mcp.client import call_tool
-from jarvis.models.ollama import chat
+from jarvis.providers.manager import get_chain
+
+chain = get_chain()
 
 
-def _chat_with_memory(message: str, memory_context: str) -> str:
-    prompt = f"""You are Jarvis.
-
-Relevant memory:
-{memory_context or "None"}
-
-User message:
-{message}
-
-Respond naturally and briefly to the user.
-"""
-    return chat(prompt)
+async def _chat(prompt: str) -> str:
+    result = await chain.complete([
+        {"role": "user", "content": prompt}
+    ])
+    return result.text
 
 
-async def respond(message: str) -> dict:
+async def respond(message: str):
     total_start = time.perf_counter()
 
     t = time.perf_counter()
@@ -32,51 +27,41 @@ async def respond(message: str) -> dict:
     action = decide_action(message)
     print(f"PLANNER: {time.perf_counter()-t:.3f}s")
 
-    if action.get("type") == "tool" and action.get("tool") == "terminal":
-        t = time.perf_counter()
-        tool_result = await call_tool("terminal", action.get("arguments", {}))
-        print(f"TOOL   : {time.perf_counter()-t:.3f}s")
-
-        prompt = f"""You are Jarvis.
+    prompt = f"""You are Jarvis.
 
 Relevant memory:
 {memory_context or "None"}
 
-User message:
+User:
 {message}
-
-Tool result:
-{json.dumps(tool_result, ensure_ascii=False)}
-
-Respond naturally and briefly to the user.
 """
 
+    tool_result = None
+
+    if action.get("type") == "tool":
         t = time.perf_counter()
-        response = chat(prompt)
-        print(f"CHAT   : {time.perf_counter()-t:.3f}s")
+        tool_result = await call_tool(
+            action["tool"],
+            action.get("arguments", {})
+        )
+        print(f"TOOL   : {time.perf_counter()-t:.3f}s")
 
-        remember(f"User: {message}\nAssistant: {response}")
-
-        print(f"TOTAL  : {time.perf_counter()-total_start:.3f}s")
-
-        return {
-            "plan": action,
-            "tool": "terminal",
-            "tool_result": tool_result,
-            "memory": memory_context,
-            "response": response,
-        }
+        prompt += "\nTool Result:\n"
+        prompt += json.dumps(tool_result, ensure_ascii=False)
 
     t = time.perf_counter()
-    response = _chat_with_memory(message, memory_context)
+    response = await _chat(prompt)
     print(f"CHAT   : {time.perf_counter()-t:.3f}s")
 
+    t = time.perf_counter()
     remember(f"User: {message}\nAssistant: {response}")
+    print(f"MEMORY2: {time.perf_counter()-t:.3f}s")
 
     print(f"TOTAL  : {time.perf_counter()-total_start:.3f}s")
 
     return {
         "plan": action,
+        "tool_result": tool_result,
         "memory": memory_context,
         "response": response,
     }

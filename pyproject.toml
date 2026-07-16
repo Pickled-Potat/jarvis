@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jarvis"
+version = "0.1.0"
+description = "Jarvis assistant"
+requires-python = ">=3.14"
+dependencies = [
+  "httpx",
+  "pydantic",
+  "pydantic-settings",
+]
+
+[tool.setuptools]
+packages = ["jarvis", "scripts"]
