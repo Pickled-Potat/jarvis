@@ -28,7 +28,7 @@ def _extract_json(text):
     except Exception:
         return None
 
-def decide_action(message: str):
+async def decide_action(message: str):
 
     msg = message.lower().strip()
 
@@ -92,7 +92,7 @@ or
 
         return result.text
 
-    raw = asyncio.run(run())
+    raw = await run()
 
     parsed = _extract_json(raw)
 

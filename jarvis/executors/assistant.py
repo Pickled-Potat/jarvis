@@ -25,7 +25,7 @@ async def respond(message: str):
     print(f"MEMORY : {time.perf_counter()-t:.3f}s")
 
     t = time.perf_counter()
-    action = decide_action(message)
+    action = await decide_action(message)
     print(f"PLANNER: {time.perf_counter()-t:.3f}s")
 
     prompt = f"""You are Jarvis.

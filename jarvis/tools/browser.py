@@ -1,28 +1,28 @@
-from urllib.parse import quote_plus
-
 from jarvis.browser.browser import browser
-
 
 async def run(arguments):
 
-    action = arguments.get("action", "open")
+    action=arguments["action"]
 
-    if action == "open":
+    if action=="open":
         return await browser.open(arguments["url"])
 
-    if action == "search":
-        engine = arguments.get("engine", "google")
+    if action=="search":
+        return await browser.search(arguments["query"])
 
-        query = quote_plus(arguments["query"])
+    if action=="click":
+        return await browser.click(arguments["selector"])
 
-        if engine == "google":
-            return await browser.open(
-                f"https://www.google.com/search?q={query}"
-            )
+    if action=="type":
+        return await browser.type(
+            arguments["selector"],
+            arguments["text"],
+        )
 
-        if engine == "duckduckgo":
-            return await browser.open(
-                f"https://duckduckgo.com/?q={query}"
-            )
+    if action=="read":
+        return await browser.read()
 
-    raise RuntimeError(f"Unknown browser action: {action}")
+    if action=="screenshot":
+        return await browser.screenshot()
+
+    raise RuntimeError(action)
