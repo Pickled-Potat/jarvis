@@ -7,3 +7,12 @@ workdir/
 __pycache__/
 *.pyc
 .venv/
+
+# Open WebUI generated files
+config/open-webui-data/
+
+# Open WebUI generated files
+config/open-webui-data/
+
+# Open WebUI generated files
+config/open-webui-data/
