@@ -1,17 +1,19 @@
 from jarvis.browser.browser import browser
 
-
 async def run(arguments):
 
-    query = arguments.get("query", "").lower()
+    query = arguments.get("query","").lower()
 
-    if "youtube" in query:
-        return await browser.open("youtube.com")
+    sites = {
+        "youtube":"youtube.com",
+        "google":"google.com",
+        "github":"github.com",
+        "chatgpt":"chatgpt.com",
+        "reddit":"reddit.com",
+    }
 
-    if "google" in query:
-        return await browser.open("google.com")
-
-    if "github" in query:
-        return await browser.open("github.com")
+    for name,url in sites.items():
+        if name in query:
+            return await browser.open(url)
 
     return await browser.open(query)

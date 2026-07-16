@@ -4,13 +4,14 @@ import time
 from jarvis.core.planner import decide_action
 from jarvis.memory.store import build_context, remember
 from jarvis.mcp.client import call_tool
-from jarvis.providers.manager import get_chain
+from jarvis.tools.browser import run as browser_tool
+from jarvis.providers.manager import get_chat
 
-chain = get_chain()
+chat = get_chat()
 
 
 async def _chat(prompt: str) -> str:
-    result = await chain.complete([
+    result = await chat.complete([
         {"role": "user", "content": prompt}
     ])
     return result.text
@@ -40,10 +41,13 @@ User:
 
     if action.get("type") == "tool":
         t = time.perf_counter()
-        tool_result = await call_tool(
-            action["tool"],
-            action.get("arguments", {})
-        )
+        if action["tool"] == "browser":
+            tool_result = await browser_tool(action.get("arguments", {}))
+        else:
+            tool_result = await call_tool(
+                action["tool"],
+                action.get("arguments", {})
+            )
         print(f"TOOL   : {time.perf_counter()-t:.3f}s")
 
         prompt += "\nTool Result:\n"
