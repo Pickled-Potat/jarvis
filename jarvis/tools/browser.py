@@ -1,7 +1,7 @@
-from jarvis.browser.browser import browser
+from jarvis.browser.browser import Browser
 
 
-async def run(arguments):
+async def run(browser: Browser, arguments):
     action = arguments["action"]
 
     if action == "open":

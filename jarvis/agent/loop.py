@@ -8,6 +8,7 @@ from jarvis.debug import get_logger, setup_logging
 from jarvis.memory.store import build_context, remember
 from jarvis.tools.terminal import run as terminal_tool
 from jarvis.providers.manager import get_chat
+from jarvis.browser.browser import Browser
 from jarvis.tools.browser import run as browser_tool
 from jarvis.tools.filesystem import run as filesystem_tool
 from jarvis.tools.registry import TOOL_SCHEMAS
@@ -72,6 +73,7 @@ async def respond(message: str):
         {"role": "user", "content": message},
     ]
 
+    browser = Browser()
     tool_trace: list[dict[str, Any]] = []
     last_tool_signature: tuple[str, str] | None = None
     last_tool_result: Any = None
@@ -148,7 +150,7 @@ async def respond(message: str):
 
             try:
                 if tc.tool == "browser":
-                    result = await browser_tool(tc.arguments)
+                    result = await browser_tool(browser, tc.arguments)
                 elif tc.tool == "terminal":
                     result = await terminal_tool(tc.arguments)
                 elif tc.tool == "filesystem":
@@ -190,14 +192,17 @@ async def respond(message: str):
     logger.info("memory remember took %.3fs", time.perf_counter() - memory_write_start)
     logger.info("respond() finished in %.3fs", time.perf_counter() - total_start)
 
-    return {
-        "plan": {
-            "type": "agent",
-            "tool_rounds": len(tool_trace),
-            "used_tools": bool(tool_trace),
-        },
-        "tool_result": last_tool_result,
-        "tool_trace": tool_trace,
-        "memory": memory_context,
-        "response": final_text,
-    }
+    try:
+        return {
+            "plan": {
+                "type": "agent",
+                "tool_rounds": len(tool_trace),
+                "used_tools": bool(tool_trace),
+            },
+            "tool_result": last_tool_result,
+            "tool_trace": tool_trace,
+            "memory": memory_context,
+            "response": final_text,
+        }
+    finally:
+        await browser.close()

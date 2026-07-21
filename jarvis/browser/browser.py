@@ -306,5 +306,20 @@ class Browser:
             "hints": self._hints(),
         }
 
+    async def close(self):
+        """Close all Playwright resources owned by this Browser instance."""
+        for resource, method in (
+            (self.context, "close"),
+            (self.browser, "close"),
+            (self.playwright, "stop"),
+        ):
+            if resource is not None:
+                try:
+                    await getattr(resource, method)()
+                except Exception:
+                    logger.exception("failed to close browser resource")
 
-browser = Browser()
+        self.playwright = None
+        self.browser = None
+        self.context = None
+        self.page = None
