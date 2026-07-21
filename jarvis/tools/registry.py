@@ -8,6 +8,7 @@ from jarvis.tools import browser as browser_tool
 from jarvis.tools import clipboard as clipboard_tool
 from jarvis.tools import desktop as desktop_tool
 from jarvis.tools import filesystem as filesystem_tool
+from jarvis.tools import reminder as reminder_tool
 from jarvis.tools import terminal as terminal_tool
 
 
@@ -89,6 +90,14 @@ _CLIPBOARD_ACTIONS = {
     "read": _action_schema("read"),
 }
 
+_REMINDER_SCHEMA = _object(
+    {
+        "when": {"type": "string"},
+        "message": {"type": "string"},
+    },
+    ["when", "message"],
+)
+
 _TERMINAL_SCHEMA = _object(
     {
         "command": {"type": "string"},
@@ -131,6 +140,14 @@ TOOL_SCHEMAS = [
             "name": "clipboard",
             "description": "Read text currently copied to the Wayland clipboard.",
             "parameters": {"oneOf": list(_CLIPBOARD_ACTIONS.values())},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "reminder",
+            "description": "Schedule a one-shot desktop reminder. Use an ISO-8601 future timestamp with timezone offset.",
+            "parameters": _REMINDER_SCHEMA,
         },
     },
     {
@@ -224,6 +241,9 @@ def validate(tool: str, arguments: dict[str, Any]) -> dict[str, str] | None:
             else {"error": f"unknown clipboard action: {action!r}"}
         )
 
+    if tool == "reminder":
+        return _validate_object(arguments, _REMINDER_SCHEMA)
+
     if tool == "terminal":
         return _validate_object(arguments, _TERMINAL_SCHEMA)
 
@@ -247,6 +267,8 @@ async def dispatch(browser: Any, tool: str, arguments: dict[str, Any]) -> Any:
             return await desktop_tool.run(arguments)
         if tool == "clipboard":
             return await clipboard_tool.run(arguments)
+        if tool == "reminder":
+            return await reminder_tool.run(arguments)
         if tool == "terminal":
             return await terminal_tool.run(arguments)
     except Exception:
