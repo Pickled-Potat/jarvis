@@ -59,23 +59,27 @@ async def run(arguments):
 
     if action == "delete":
         p = _safe(arguments["path"])
+        if p == ROOT:
+            return {"error": "refusing to delete the workspace root"}
 
         if p.is_dir():
             shutil.rmtree(p)
         else:
             p.unlink()
 
-        return {"status": "deleted"}
+        return {"status": "deleted", "path": str(p)}
 
     if action == "move":
         src = _safe(arguments["src"])
         dst = _safe(arguments["dst"])
+        if src == ROOT or dst == ROOT:
+            return {"error": "refusing to move the workspace root"}
 
         dst.parent.mkdir(parents=True, exist_ok=True)
 
         shutil.move(src, dst)
 
-        return {"status": "moved"}
+        return {"status": "moved", "src": str(src), "dst": str(dst)}
 
     if action == "search":
 
