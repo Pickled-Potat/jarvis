@@ -44,3 +44,15 @@ def test_terminal_rejects_timeout_above_schema_maximum():
     assert validate("terminal", {"command": "pwd", "timeout_seconds": 301}) == {
         "error": "timeout_seconds must be at most 300"
     }
+
+
+def test_desktop_screenshot_rejects_unrelated_arguments():
+    assert validate("desktop", {"action": "screenshot", "path": "nope.png"}) == {
+        "error": "unexpected argument(s): path"
+    }
+
+
+def test_desktop_rejects_unknown_action():
+    assert validate("desktop", {"action": "record"}) == {
+        "error": "unknown desktop action: 'record'"
+    }

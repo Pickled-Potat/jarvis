@@ -249,7 +249,8 @@ async def respond(
                 vision,
                 context=(
                     f"User task: {message}\n"
-                    f"Browser action: {tc.arguments.get('action', tc.tool)}"
+                    f"Tool: {tc.tool}\n"
+                    f"Action: {tc.arguments.get('action', tc.tool)}"
                 ),
             )
             if isinstance(result, dict) and "error" in result:
