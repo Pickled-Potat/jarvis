@@ -37,3 +37,13 @@ test.txt
 # IDE
 .vscode/
 .idea/
+
+# Open WebUI data
+config/open-webui-data/
+
+# Hugging Face / embedding caches
+cache/
+
+# SQLite temp files
+*.db-shm
+*.db-wal
