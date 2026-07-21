@@ -16,3 +16,24 @@ config/open-webui-data/
 
 # Open WebUI generated files
 config/open-webui-data/
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Virtual environments
+.venv/
+
+# Environment backups
+.env.bak
+
+# Backup files
+*.bak
+*.orig
+
+# Temporary files
+test.txt
+
+# IDE
+.vscode/
+.idea/
