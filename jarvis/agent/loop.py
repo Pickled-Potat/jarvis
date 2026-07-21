@@ -6,7 +6,7 @@ from typing import Any
 
 from jarvis.debug import get_logger, setup_logging
 from jarvis.memory.store import build_context, remember
-from jarvis.mcp.client import call_tool
+from jarvis.tools.terminal import run as terminal_tool
 from jarvis.providers.manager import get_chat
 from jarvis.tools.browser import run as browser_tool
 from jarvis.tools.filesystem import run as filesystem_tool
@@ -150,7 +150,7 @@ async def respond(message: str):
                 if tc.tool == "browser":
                     result = await browser_tool(tc.arguments)
                 elif tc.tool == "terminal":
-                    result = await call_tool("terminal", tc.arguments)
+                    result = await terminal_tool(tc.arguments)
                 elif tc.tool == "filesystem":
                     result = await filesystem_tool(tc.arguments)
                 else:
