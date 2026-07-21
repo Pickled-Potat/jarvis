@@ -7,12 +7,22 @@ from typing import Any, Protocol
 
 
 @dataclass(slots=True)
+class ToolCall:
+    """Provider-independent tool call."""
+
+    id: str | None
+    tool: str
+    arguments: dict[str, Any]
+
+
+@dataclass(slots=True)
 class ProviderResponse:
     """Normalised response returned by every provider."""
 
-    text: str
-    provider: str
-    model: str
+    text: str = ""
+    provider: str = ""
+    model: str = ""
+    tool_calls: list[ToolCall] = field(default_factory=list)
     input_tokens: int | None = None
     output_tokens: int | None = None
     finish_reason: str | None = None
@@ -36,6 +46,6 @@ class Provider(Protocol):
 
     async def complete(
         self,
-        messages: list[dict[str, str]],
+        messages: list[dict[str, Any]],
         **kwargs: Any,
     ) -> ProviderResponse: ...

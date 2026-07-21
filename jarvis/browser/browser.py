@@ -1,76 +1,306 @@
-from urllib.parse import quote_plus
+from __future__ import annotations
+
+from urllib.parse import quote_plus, urljoin
+
 from playwright.async_api import async_playwright
 
+
 class Browser:
-
     def __init__(self):
-        self.playwright=None
-        self.browser=None
-        self.context=None
-        self.page=None
+        self.playwright = None
+        self.browser = None
+        self.context = None
+        self.page = None
 
-    async def start(self):
-        if self.page:
-            return
+    def _site(self) -> str:
+        if not self.page or self.page.is_closed():
+            return "closed"
 
-        self.playwright=await async_playwright().start()
+        url = (self.page.url or "").lower()
 
-        self.browser=await self.playwright.chromium.launch(
-            headless=False,
-        )
+        if "youtube.com" in url:
+            return "youtube"
+        if "duckduckgo.com" in url:
+            return "duckduckgo"
+        if "google.com" in url:
+            return "google"
+        if "github.com" in url:
+            return "github"
+        if "isaacphysics" in url:
+            return "isaacphysics"
+        return "generic"
 
-        self.context=await self.browser.new_context()
+    def _hints(self) -> list[str]:
+        site = self._site()
 
-        self.page=await self.context.new_page()
+        if site == "youtube":
+            return ["search_box", "video_results", "click_text", "press", "read", "state"]
+        if site in {"duckduckgo", "google"}:
+            return ["search_box", "results", "click_text", "press", "read", "state"]
+        if site == "github":
+            return ["links", "click_text", "read", "press", "state"]
+        if site == "isaacphysics":
+            return ["forms", "buttons", "inputs", "read", "state"]
+        return ["click_text", "press", "read", "state"]
 
-        print("[Browser] Started")
+    async def _page_text(self, limit: int = 3000) -> str:
+        if not self.page or self.page.is_closed():
+            return ""
 
-    async def open(self,url):
+        try:
+            text = await self.page.locator("body").inner_text(timeout=3000)
+            return text[:limit]
+        except Exception:
+            return ""
 
+    async def _dismiss_common_popups(self) -> bool:
+        if not self.page or self.page.is_closed():
+            return False
+
+        selectors = [
+            "button:has-text('Accept all')",
+            "button:has-text('Accept')",
+            "button:has-text('I agree')",
+            "button:has-text('Agree')",
+            "button:has-text('Reject all')",
+            "button:has-text('Got it')",
+            "button:has-text('No thanks')",
+            "button:has-text('Close')",
+            "tp-yt-paper-button:has-text('Accept all')",
+            "tp-yt-paper-button:has-text('I agree')",
+        ]
+
+        for selector in selectors:
+            try:
+                loc = self.page.locator(selector)
+                if await loc.count() > 0:
+                    print("[Browser] dismiss popup via:", selector)
+                    await loc.first.click(timeout=1500, force=True)
+                    await self.page.wait_for_timeout(400)
+                    return True
+            except Exception:
+                pass
+
+        return False
+
+    async def state(self) -> dict:
         await self.start()
 
-        if not url.startswith(("http://","https://")):
-            url="https://"+url
+        try:
+            title = await self.page.title()
+        except Exception:
+            title = ""
 
-        await self.page.goto(url)
+        try:
+            url = self.page.url
+        except Exception:
+            url = ""
 
         return {
-            "title":await self.page.title(),
-            "url":self.page.url,
+            "title": title,
+            "url": url,
+            "site": self._site(),
+            "hints": self._hints(),
+            "text": await self._page_text(),
         }
 
-    async def search(self,query):
-
-        return await self.open(
-            "https://www.google.com/search?q="+quote_plus(query)
+    async def start(self):
+        healthy = (
+            self.browser
+            and self.context
+            and self.page
+            and not self.page.is_closed()
         )
+        if healthy:
+            return
 
-    async def click(self,selector):
+        print("[Browser] (re)starting...")
 
-        await self.page.click(selector)
+        try:
+            if self.context:
+                await self.context.close()
+        except Exception:
+            pass
 
-        return {"clicked":selector}
+        try:
+            if self.browser:
+                await self.browser.close()
+        except Exception:
+            pass
 
-    async def type(self,selector,text):
+        try:
+            if self.playwright:
+                await self.playwright.stop()
+        except Exception:
+            pass
 
-        await self.page.fill(selector,text)
+        self.playwright = await async_playwright().start()
+        self.browser = await self.playwright.chromium.launch(headless=False)
+        self.context = await self.browser.new_context()
+        self.page = await self.context.new_page()
 
-        return {"typed":selector}
+        print("[Browser] Ready")
 
-    async def read(self):
+    async def open(self, url: str):
+        await self.start()
 
-        text=await self.page.locator("body").inner_text()
+        if not url.startswith(("http://", "https://")):
+            url = "https://" + url
+
+        print("[Browser] goto:", url)
+        await self.page.goto(url, wait_until="domcontentloaded")
+        await self.page.wait_for_timeout(300)
+        await self._dismiss_common_popups()
+        return await self.state()
+
+    async def search(self, query: str):
+        return await self.open("https://duckduckgo.com/?q=" + quote_plus(query))
+
+    async def _open_first_result(self, selectors: list[str]):
+        await self.start()
+        await self._dismiss_common_popups()
+
+        for selector in selectors:
+            try:
+                loc = self.page.locator(selector)
+                count = await loc.count()
+                if count == 0:
+                    continue
+
+                first = loc.first
+                href = await first.get_attribute("href")
+
+                if href:
+                    href = urljoin(self.page.url, href)
+                    print("[Browser] open first href via:", selector, "=>", href)
+                    await self.page.goto(href, wait_until="domcontentloaded")
+                    await self.page.wait_for_timeout(500)
+                    await self._dismiss_common_popups()
+                    return await self.state()
+
+                print("[Browser] click first result via:", selector)
+                await first.click(timeout=2000, force=True)
+                await self.page.wait_for_timeout(500)
+                await self._dismiss_common_popups()
+                return await self.state()
+
+            except Exception as e:
+                print("[Browser] open first result failed via", selector, e)
+
+        return await self.state()
+
+    async def open_first_result(self):
+        selectors = [
+            "a[data-testid='result-title-a']",
+            "article a[href]",
+            "main a[href]",
+            "a#video-title",
+            "ytd-video-renderer a#video-title",
+            "ytd-video-renderer a#thumbnail",
+        ]
+        return await self._open_first_result(selectors)
+
+    async def search_open_first(self, query: str):
+        await self.search(query)
+        await self.page.wait_for_timeout(700)
+        return await self.open_first_result()
+
+    async def youtube_search(self, query: str):
+        await self.open("https://www.youtube.com/results?search_query=" + quote_plus(query))
+        await self.page.wait_for_timeout(1000)
+
+        selectors = [
+            "a#video-title",
+            "ytd-video-renderer a#video-title",
+            "ytd-video-renderer a#thumbnail",
+        ]
+        return await self._open_first_result(selectors)
+
+    async def click(self, selector: str):
+        await self.start()
+        await self._dismiss_common_popups()
+        print("[Browser] click:", selector)
+        await self.page.click(selector, timeout=5000, force=True)
+        return await self.state()
+
+    async def click_text(self, text: str):
+        await self.start()
+        await self._dismiss_common_popups()
+        print("[Browser] click_text:", text)
+        loc = self.page.get_by_text(text, exact=False).first
+        await loc.click(timeout=5000, force=True)
+        return await self.state()
+
+    async def type(self, selector: str, text: str):
+        await self.start()
+        await self._dismiss_common_popups()
+        print("[Browser] type:", selector, repr(text))
+        await self.page.fill(selector, text)
+        return await self.state()
+
+    async def press(self, key: str):
+        await self.start()
+        print("[Browser] press:", key)
+        await self.page.keyboard.press(key)
+        return await self.state()
+
+    async def wait(self, ms: int = 1000):
+        await self.start()
+        print("[Browser] wait:", ms)
+        await self.page.wait_for_timeout(ms)
+        return await self.state()
+
+    async def back(self):
+        await self.start()
+        print("[Browser] back")
+        await self.page.go_back()
+        await self.page.wait_for_timeout(300)
+        return await self.state()
+
+    async def forward(self):
+        await self.start()
+        print("[Browser] forward")
+        await self.page.go_forward()
+        await self.page.wait_for_timeout(300)
+        return await self.state()
+
+    async def reload(self):
+        await self.start()
+        print("[Browser] reload")
+        await self.page.reload()
+        await self.page.wait_for_timeout(300)
+        return await self.state()
+
+    async def read(self, selector: str = "body"):
+        await self.start()
+        await self._dismiss_common_popups()
+        print("[Browser] read:", selector)
+
+        try:
+            text = await self.page.locator(selector).first.inner_text(timeout=5000)
+        except Exception:
+            text = await self.page.locator("body").inner_text(timeout=5000)
 
         return {
-            "title":await self.page.title(),
-            "url":self.page.url,
-            "text":text[:6000],
+            "title": await self.page.title(),
+            "url": self.page.url,
+            "site": self._site(),
+            "hints": self._hints(),
+            "text": text[:6000],
         }
 
-    async def screenshot(self,path="page.png"):
-
+    async def screenshot(self, path: str = "page.png"):
+        await self.start()
+        await self._dismiss_common_popups()
+        print("[Browser] screenshot:", path)
         await self.page.screenshot(path=path)
+        return {
+            "file": path,
+            "title": await self.page.title(),
+            "url": self.page.url,
+            "site": self._site(),
+            "hints": self._hints(),
+        }
 
-        return {"file":path}
 
-browser=Browser()
+browser = Browser()

@@ -1,36 +1,17 @@
-import asyncio
 import json
 import re
 
 from jarvis.providers.manager import get_planner
 
-SHELL_HINTS = (
-    "ls","pwd","cat","grep","head","tail",
-    "df","free","ps","uname","journalctl",
-    "systemctl","ip ","whoami","mkdir",
-    "touch","rm","cp","mv","find",
-    "git ","python ","pip ",
+SHELL_HINTS=(
+    "ls","pwd","cat","grep","head","tail","df","free","ps",
+    "uname","journalctl","systemctl","ip ","whoami","mkdir",
+    "touch","rm","cp","mv","find","git ","python ","pip "
 )
 
-BROWSER_HINTS = (
-    "open ",
-    "go to ",
-    "visit ",
-    "search ",
-)
+async def decide_action(message:str):
 
-def _extract_json(text):
-    m = re.search(r"\{.*\}", text, re.DOTALL)
-    if not m:
-        return None
-    try:
-        return json.loads(m.group(0))
-    except Exception:
-        return None
-
-async def decide_action(message: str):
-
-    msg = message.lower().strip()
+    msg=message.lower().strip()
 
     if msg.startswith(SHELL_HINTS):
         return {
@@ -42,61 +23,39 @@ async def decide_action(message: str):
             },
         }
 
-    if msg.startswith(BROWSER_HINTS):
-        return {
-            "type":"tool",
-            "tool":"browser",
-            "arguments":{
-                "query":message,
-            },
-        }
-
-    async def run():
-        result = await get_planner().complete(
-            [
-                {
-                    "role":"system",
-                    "content":"""
+    result=await get_planner().complete([
+        {
+            "role":"system",
+            "content":"""
 Return ONLY JSON.
 
+Chat:
 {"type":"chat"}
 
-or
-
+Terminal:
 {"type":"tool","tool":"terminal","arguments":{"command":"...","confirmed":false}}
 
-or
+Open website:
+{"type":"tool","tool":"browser","arguments":{"action":"open","url":"https://..."}}
 
-{"type":"tool","tool":"browser","arguments":{
-"action":"open",
-"url":"https://..."
-}}
-
-or
-
-{"type":"tool","tool":"browser","arguments":{
-"action":"search",
-"engine":"google",
-"query":"..."
-}}
+Search:
+{"type":"tool","tool":"browser","arguments":{"action":"search","query":"..."}}
 """
-                },
-                {
-                    "role":"user",
-                    "content":message,
-                },
-            ],
-            temperature=0,
-            max_tokens=128,
-        )
+        },
+        {
+            "role":"user",
+            "content":message,
+        }
+    ],temperature=0)
 
-        return result.text
+    text=result.text
 
-    raw = await run()
+    m=re.search(r"\{.*\}",text,re.S)
 
-    parsed = _extract_json(raw)
-
-    if parsed is None:
+    if not m:
         return {"type":"chat"}
 
-    return parsed
+    try:
+        return json.loads(m.group())
+    except Exception:
+        return {"type":"chat"}

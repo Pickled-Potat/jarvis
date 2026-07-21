@@ -1,24 +1,61 @@
+from __future__ import annotations
+
+import json
+
 from groq import Groq
 
 from jarvis.config import settings
-from jarvis.providers.base import ProviderResponse
+from jarvis.providers.base import ProviderResponse, ToolCall
 
 client = Groq(api_key=settings.GROQ_API_KEY)
 
 
 class GroqProvider:
-
     async def complete(self, messages, **kwargs):
+        request = {
+            "model": settings.GROQ_MODEL,
+            "messages": messages,
+            "temperature": kwargs.get("temperature", 0.7),
+            "max_completion_tokens": kwargs.get("max_tokens", 512),
+        }
 
-        r = client.chat.completions.create(
-            model=settings.GROQ_MODEL,
-            temperature=kwargs.get("temperature", 0.7),
-            max_completion_tokens=kwargs.get("max_tokens", 512),
-            messages=messages,
-        )
+        if kwargs.get("tools"):
+            request["tools"] = kwargs["tools"]
+            request["tool_choice"] = kwargs.get("tool_choice", "auto")
+
+        response = client.chat.completions.create(**request)
+        message = response.choices[0].message
+
+        tool_calls = []
+        for call in getattr(message, "tool_calls", None) or []:
+            raw_args = call.function.arguments
+            if isinstance(raw_args, str):
+                try:
+                    parsed_args = json.loads(raw_args)
+                except Exception:
+                    parsed_args = {"raw": raw_args}
+            elif isinstance(raw_args, dict):
+                parsed_args = raw_args
+            else:
+                parsed_args = {"raw": raw_args}
+
+            tool_calls.append(
+                ToolCall(
+                    id=getattr(call, "id", None),
+                    tool=call.function.name,
+                    arguments=parsed_args,
+                )
+            )
+
+        usage = getattr(response, "usage", None)
 
         return ProviderResponse(
-            text=r.choices[0].message.content or "",
+            text=message.content or "",
             provider="groq",
             model=settings.GROQ_MODEL,
+            tool_calls=tool_calls,
+            input_tokens=getattr(usage, "prompt_tokens", None),
+            output_tokens=getattr(usage, "completion_tokens", None),
+            finish_reason=response.choices[0].finish_reason,
+            raw=response.model_dump(),
         )
