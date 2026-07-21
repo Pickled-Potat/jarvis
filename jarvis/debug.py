@@ -1,81 +1,152 @@
 from __future__ import annotations
 
+import functools
 import logging
+import logging.handlers
 import os
-import subprocess
 import sys
+import time
 from pathlib import Path
-from typing import Optional
 
 LOG_DIR = Path("logs")
+LOG_DIR.mkdir(exist_ok=True)
+
 LOG_FILE = LOG_DIR / "jarvis.log"
 
 
-def _level_from_env(default: str = "INFO") -> int:
-    level_name = os.getenv("JARVIS_LOG_LEVEL", default).upper().strip()
-    return getattr(logging, level_name, logging.INFO)
-
-
-def setup_logging(level: int | None = None) -> logging.Logger:
-    """Configure console + file logging once for the whole project."""
+def setup_logging():
     root = logging.getLogger()
 
-    if getattr(root, "_jarvis_logging_configured", False):
-        return logging.getLogger("jarvis")
+    if getattr(root, "_jarvis_ready", False):
+        return
 
-    LOG_DIR.mkdir(parents=True, exist_ok=True)
-
-    root.setLevel(level if level is not None else _level_from_env())
+    root.setLevel(getattr(logging, os.getenv("JARVIS_LOG_LEVEL", "INFO").upper(), logging.INFO))
 
     fmt = logging.Formatter(
         "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
-        datefmt="%H:%M:%S",
+        "%H:%M:%S",
     )
 
     console = logging.StreamHandler(sys.stdout)
     console.setFormatter(fmt)
-    root.addHandler(console)
 
-    file_handler = logging.FileHandler(LOG_FILE, encoding="utf-8")
-    file_handler.setFormatter(fmt)
-    root.addHandler(file_handler)
+    file = logging.handlers.RotatingFileHandler(
+        LOG_FILE,
+        maxBytes=5 * 1024 * 1024,
+        backupCount=5,
+        encoding="utf-8",
+    )
+    file.setFormatter(fmt)
+
+    root.handlers.clear()
+    root.addHandler(console)
+    root.addHandler(file)
 
     logging.captureWarnings(True)
 
-    # Less noise from chatty libraries; turn them up when debugging if needed.
-    for name in ("httpx", "urllib3", "playwright", "asyncio"):
-        logging.getLogger(name).setLevel(logging.WARNING)
+    for noisy in (
+        "httpx",
+        "httpcore",
+        "urllib3",
+        "playwright",
+        "asyncio",
+    ):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
 
-    def _handle_exception(exc_type, exc, tb):
+    def handle(exc_type, exc, tb):
         root.critical("Uncaught exception", exc_info=(exc_type, exc, tb))
 
-    sys.excepthook = _handle_exception
-    root._jarvis_logging_configured = True  # type: ignore[attr-defined]
-    root.info("Logging initialised | log file=%s | level=%s", LOG_FILE, logging.getLevelName(root.level))
-    return logging.getLogger("jarvis")
+    sys.excepthook = handle
+
+    root._jarvis_ready = True
+
+    root.info("=" * 80)
+    root.info("Jarvis logging started")
+    root.info("Python: %s", sys.version.split()[0])
+    root.info("Executable: %s", sys.executable)
+    root.info("Working directory: %s", Path.cwd())
+    root.info("=" * 80)
 
 
-def get_logger(name: str | None = None) -> logging.Logger:
-    base = "jarvis"
-    return logging.getLogger(base if not name else f"{base}.{name}")
+def get_logger(name=None):
+    return logging.getLogger("jarvis" if name is None else f"jarvis.{name}")
 
 
-def dump_debug_state() -> None:
-    """Print a quick diagnosis bundle for debugging."""
-    log = get_logger("debug")
-    log.info("cwd=%s", Path.cwd())
-    log.info("python=%s", sys.version.replace("\n", " "))
-    log.info("executable=%s", sys.executable)
-    log.info("env JARVIS_LOG_LEVEL=%s", os.getenv("JARVIS_LOG_LEVEL"))
-    log.info("env JARVIS_DEBUG=%s", os.getenv("JARVIS_DEBUG"))
+def timed(name=None):
+    def deco(fn):
 
-    try:
-        status = subprocess.run(
-            ["git", "status", "--short", "--branch"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        log.info("git status:\n%s", status.stdout.strip() or "(clean)")
-    except Exception as exc:  # pragma: no cover
-        log.warning("Could not read git status: %s", exc)
+        logger = get_logger(fn.__module__)
+
+        if hasattr(fn, "__await__"):
+
+            @functools.wraps(fn)
+            async def wrapper(*args, **kwargs):
+                start = time.perf_counter()
+                logger.info("START %s", name or fn.__name__)
+                try:
+                    result = await fn(*args, **kwargs)
+                    return result
+                except Exception:
+                    logger.exception("FAILED %s", name or fn.__name__)
+                    raise
+                finally:
+                    logger.info(
+                        "END %s %.3fs",
+                        name or fn.__name__,
+                        time.perf_counter() - start,
+                    )
+
+            return wrapper
+
+        @functools.wraps(fn)
+        def wrapper(*args, **kwargs):
+            start = time.perf_counter()
+            logger.info("START %s", name or fn.__name__)
+            try:
+                result = fn(*args, **kwargs)
+                return result
+            except Exception:
+                logger.exception("FAILED %s", name or fn.__name__)
+                raise
+            finally:
+                logger.info(
+                    "END %s %.3fs",
+                    name or fn.__name__,
+                    time.perf_counter() - start,
+                )
+
+        return wrapper
+
+    return deco
+
+
+def log_provider(provider, model):
+    get_logger("provider").info(
+        "Provider=%s Model=%s",
+        provider,
+        model,
+    )
+
+
+def log_tool(tool, args):
+    get_logger("tool").info(
+        "Tool=%s Args=%s",
+        tool,
+        args,
+    )
+
+
+def log_browser(action, extra=""):
+    get_logger("browser").info(
+        "%s %s",
+        action,
+        extra,
+    )
+
+
+def log_memory(event):
+    get_logger("memory").info(event)
+
+
+def log_agent(event):
+    get_logger("agent").info(event)

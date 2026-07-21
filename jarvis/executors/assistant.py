@@ -4,12 +4,16 @@ import json
 import time
 from typing import Any
 
+from jarvis.debug import get_logger, setup_logging
 from jarvis.memory.store import build_context, remember
 from jarvis.mcp.client import call_tool
 from jarvis.providers.manager import get_chat
 from jarvis.tools.browser import run as browser_tool
 from jarvis.tools.filesystem import run as filesystem_tool
 from jarvis.tools.registry import TOOL_SCHEMAS
+
+setup_logging()
+logger = get_logger(__name__)
 
 chat = get_chat()
 
@@ -53,10 +57,11 @@ async def _model_call(messages: list[dict[str, Any]]):
 
 async def respond(message: str):
     total_start = time.perf_counter()
+    logger.info("respond() received message=%r", message)
 
-    t = time.perf_counter()
+    memory_start = time.perf_counter()
     memory_context = build_context(message)
-    print(f"MEMORY  : {time.perf_counter() - t:.3f}s")
+    logger.info("memory build_context took %.3fs", time.perf_counter() - memory_start)
 
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": SYSTEM_PROMPT},
@@ -73,22 +78,30 @@ async def respond(message: str):
     final_text = ""
 
     for round_no in range(1, MAX_TOOL_ROUNDS + 1):
-        print(f"[AGENT] round {round_no} start")
-        t = time.perf_counter()
-        response = await _model_call(messages)
-        dt = time.perf_counter() - t
+        logger.info("agent round %d starting", round_no)
 
-        print(f"[AGENT] round {round_no} model   : {dt:.3f}s")
-        print(f"[AGENT] provider={response.provider} model={response.model} finish={response.finish_reason}")
-        print(f"[AGENT] text={response.text!r}")
-        print(f"[AGENT] in_tokens={response.input_tokens} out_tokens={response.output_tokens}")
+        model_start = time.perf_counter()
+        response = await _model_call(messages)
+        model_dt = time.perf_counter() - model_start
+
+        logger.info(
+            "agent round %d model took %.3fs provider=%s model=%s finish=%s input_tokens=%s output_tokens=%s",
+            round_no,
+            model_dt,
+            response.provider,
+            response.model,
+            response.finish_reason,
+            response.input_tokens,
+            response.output_tokens,
+        )
+        logger.debug("agent round %d text=%r", round_no, response.text)
 
         if not response.tool_calls:
             final_text = response.text or ""
-            print(f"[AGENT] round {round_no} no tool calls")
+            logger.info("agent round %d returned no tool calls", round_no)
             break
 
-        print(f"[AGENT] round {round_no} tool_calls={len(response.tool_calls)}")
+        logger.info("agent round %d returned %d tool calls", round_no, len(response.tool_calls))
 
         assistant_tool_calls = []
         repeated = False
@@ -100,14 +113,14 @@ async def respond(message: str):
             )
 
             if sig == last_tool_signature:
-                print(f"[AGENT] repeated tool call detected: {tc.tool} {tc.arguments}")
+                logger.warning("repeated tool call detected tool=%s args=%s", tc.tool, tc.arguments)
                 final_text = "I got stuck repeating the same tool call."
                 repeated = True
                 break
 
             last_tool_signature = sig
 
-            print(f"  -> tool={tc.tool} id={tc.id} args={tc.arguments}")
+            logger.info("planned tool call tool=%s id=%s args=%s", tc.tool, tc.id, tc.arguments)
             assistant_tool_calls.append(
                 {
                     "id": tc.id or f"{tc.tool}-{round_no}",
@@ -131,20 +144,23 @@ async def respond(message: str):
         )
 
         for tc in response.tool_calls:
-            t = time.perf_counter()
+            tool_start = time.perf_counter()
 
-            if tc.tool == "browser":
-                result = await browser_tool(tc.arguments)
-            elif tc.tool == "terminal":
-                result = await call_tool("terminal", tc.arguments)
+            try:
+                if tc.tool == "browser":
+                    result = await browser_tool(tc.arguments)
+                elif tc.tool == "terminal":
+                    result = await call_tool("terminal", tc.arguments)
+                elif tc.tool == "filesystem":
+                    result = await filesystem_tool(tc.arguments)
+                else:
+                    result = {"error": f"unknown tool: {tc.tool}"}
+                    logger.error("unknown tool requested: %s", tc.tool)
+            except Exception:
+                logger.exception("tool failed tool=%s id=%s args=%s", tc.tool, tc.id, tc.arguments)
+                result = {"error": f"tool failed: {tc.tool}"}
 
-            elif tc.tool == "filesystem":
-                result = await filesystem_tool(tc.arguments)
-
-            else:
-                result = {"error": f"unknown tool: {tc.tool}"}
-
-            tool_dt = time.perf_counter() - t
+            tool_dt = time.perf_counter() - tool_start
             last_tool_result = result
             tool_trace.append(
                 {
@@ -155,8 +171,8 @@ async def respond(message: str):
                 }
             )
 
-            print(f"[TOOL] {tc.tool} id={tc.id} took {tool_dt:.3f}s")
-            print(f"[TOOL] result={_tool_result_text(result)}")
+            logger.info("tool completed tool=%s id=%s took %.3fs", tc.tool, tc.id, tool_dt)
+            logger.debug("tool result tool=%s id=%s result=%s", tc.tool, tc.id, _tool_result_text(result))
 
             messages.append(
                 {
@@ -167,11 +183,12 @@ async def respond(message: str):
             )
     else:
         final_text = "I got stuck in a tool loop."
+        logger.warning("max tool rounds reached")
 
-    t = time.perf_counter()
+    memory_write_start = time.perf_counter()
     remember(f"User: {message}\nAssistant: {final_text}")
-    print(f"MEMORY2 : {time.perf_counter() - t:.3f}s")
-    print(f"TOTAL   : {time.perf_counter() - total_start:.3f}s")
+    logger.info("memory remember took %.3fs", time.perf_counter() - memory_write_start)
+    logger.info("respond() finished in %.3fs", time.perf_counter() - total_start)
 
     return {
         "plan": {

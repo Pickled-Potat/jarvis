@@ -1,5 +1,8 @@
 import json
 import re
+from jarvis.debug import get_logger
+
+logger = get_logger(__name__)
 
 from jarvis.providers.manager import get_planner
 
@@ -10,6 +13,8 @@ SHELL_HINTS=(
 )
 
 async def decide_action(message:str):
+
+    logger.info("Planning: %r", message)
 
     msg=message.lower().strip()
 
@@ -22,6 +27,8 @@ async def decide_action(message:str):
                 "confirmed":False,
             },
         }
+
+    logger.info("Calling planner model")
 
     result=await get_planner().complete([
         {
@@ -47,6 +54,8 @@ Search:
             "content":message,
         }
     ],temperature=0)
+
+    logger.info("Planner returned: %s", result.text)
 
     text=result.text
 
