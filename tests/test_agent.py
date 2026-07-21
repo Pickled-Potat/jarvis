@@ -1,10 +1,10 @@
 import asyncio
 
-from jarvis.core.agent import run
+from jarvis.agent.loop import respond
 
 async def main():
 
-    result = await run("open github")
+    result = await respond("open github")
 
     print()
 
@@ -15,4 +15,4 @@ async def main():
         print("STEP",i)
         print(r["plan"])
 
-asyncio.run(main())
+asyncio.respond(main())

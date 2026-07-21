@@ -1,7 +1,7 @@
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-from jarvis.executors.assistant import respond
+from jarvis.agent.loop import respond
 
 router = APIRouter()
 

@@ -8,7 +8,7 @@ from jarvis.debug import (
 setup_logging()
 logger = get_logger("run")
 
-from jarvis.executors.assistant import respond
+from jarvis.agent.loop import respond
 
 
 async def main():
