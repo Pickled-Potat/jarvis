@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from jarvis.tools import browser as browser_tool
+from jarvis.tools import clipboard as clipboard_tool
 from jarvis.tools import desktop as desktop_tool
 from jarvis.tools import filesystem as filesystem_tool
 from jarvis.tools import terminal as terminal_tool
@@ -84,6 +85,10 @@ _DESKTOP_ACTIONS = {
     "screenshot": _action_schema("screenshot"),
 }
 
+_CLIPBOARD_ACTIONS = {
+    "read": _action_schema("read"),
+}
+
 _TERMINAL_SCHEMA = _object(
     {
         "command": {"type": "string"},
@@ -118,6 +123,14 @@ TOOL_SCHEMAS = [
             "name": "desktop",
             "description": "Capture the current desktop screenshot for visual inspection.",
             "parameters": {"oneOf": list(_DESKTOP_ACTIONS.values())},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "clipboard",
+            "description": "Read text currently copied to the Wayland clipboard.",
+            "parameters": {"oneOf": list(_CLIPBOARD_ACTIONS.values())},
         },
     },
     {
@@ -202,6 +215,15 @@ def validate(tool: str, arguments: dict[str, Any]) -> dict[str, str] | None:
             else {"error": f"unknown desktop action: {action!r}"}
         )
 
+    if tool == "clipboard":
+        action = arguments.get("action") if isinstance(arguments, dict) else None
+        schema = _CLIPBOARD_ACTIONS.get(action)
+        return (
+            _validate_object(arguments, schema)
+            if schema
+            else {"error": f"unknown clipboard action: {action!r}"}
+        )
+
     if tool == "terminal":
         return _validate_object(arguments, _TERMINAL_SCHEMA)
 
@@ -223,6 +245,8 @@ async def dispatch(browser: Any, tool: str, arguments: dict[str, Any]) -> Any:
             return await filesystem_tool.run(arguments)
         if tool == "desktop":
             return await desktop_tool.run(arguments)
+        if tool == "clipboard":
+            return await clipboard_tool.run(arguments)
         if tool == "terminal":
             return await terminal_tool.run(arguments)
     except Exception:

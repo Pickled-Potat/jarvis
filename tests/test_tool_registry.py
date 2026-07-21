@@ -56,3 +56,9 @@ def test_desktop_rejects_unknown_action():
     assert validate("desktop", {"action": "record"}) == {
         "error": "unknown desktop action: 'record'"
     }
+
+
+def test_clipboard_read_rejects_unrelated_arguments():
+    assert validate("clipboard", {"action": "read", "path": "nope"}) == {
+        "error": "unexpected argument(s): path"
+    }
