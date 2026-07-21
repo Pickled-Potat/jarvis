@@ -5,7 +5,7 @@ import time
 from typing import Any
 
 from jarvis.debug import get_logger, setup_logging
-from jarvis.memory import LegacyMemory
+from jarvis.memory import LocalMemory
 from jarvis.providers.manager import get_chat
 from jarvis.browser.browser import Browser
 from jarvis.tools.registry import TOOL_SCHEMAS, dispatch
@@ -75,6 +75,20 @@ async def _describe_screenshot(
     return result
 
 
+
+
+def _explicit_memory_fact(message: str) -> str | None:
+    """Return a fact only when the user explicitly requests storage."""
+    normalized = " ".join(message.split()).strip()
+    lowered = normalized.lower()
+
+    for prefix in ("remember that ", "remember ", "my preference is "):
+        if lowered.startswith(prefix):
+            fact = normalized[len(prefix):].strip(" .")
+            return fact or None
+
+    return None
+
 async def respond(
     message: str,
     provider_name: str = "gemini",
@@ -87,7 +101,7 @@ async def respond(
     total_start = time.perf_counter()
     chat = chat or get_chat(provider_name)
     vision = vision or GeminiVision()
-    memory = memory or LegacyMemory()
+    memory = memory or LocalMemory()
     logger.info("respond() received message=%r provider=%s", message, provider_name)
 
     memory_start = time.perf_counter()
@@ -272,7 +286,9 @@ async def respond(
         logger.warning("max tool rounds reached")
 
     memory_write_start = time.perf_counter()
-    await memory.record(f"User: {message}\nAssistant: {final_text}")
+    explicit_memory = _explicit_memory_fact(message)
+    if explicit_memory:
+        await memory.record(explicit_memory)
     logger.info("memory record took %.3fs", time.perf_counter() - memory_write_start)
     logger.info("respond() finished in %.3fs", time.perf_counter() - total_start)
 

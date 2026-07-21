@@ -163,7 +163,7 @@ async def test_agent_recalls_once_and_records_once(monkeypatch):
 
     assert result["response"] == "Done."
     assert memory.recalled == ["Test memory boundaries"]
-    assert memory.recorded == ["User: Test memory boundaries\nAssistant: Done."]
+    assert memory.recorded == []
 
 
 @pytest.mark.asyncio

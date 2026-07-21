@@ -16,5 +16,7 @@ class Settings(BaseSettings):
     REQUEST_TIMEOUT: float = 30.0
     PROVIDER_MAX_ATTEMPTS: int = 2
 
+    MEMORY_PATH: str = "memory/facts.jsonl"
+
 
 settings = Settings()
