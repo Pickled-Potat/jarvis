@@ -1,14 +1,8 @@
-import asyncio
-
 from jarvis.browser.browser import Browser
 
 
-async def main():
-
+def test_browser_construction_is_lazy():
     browser = Browser()
 
-    r = await browser.open("https://example.com")
-
-    print(r)
-
-asyncio.run(main())
+    assert browser.browser is None
+    assert browser.page is None

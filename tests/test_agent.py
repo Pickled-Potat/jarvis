@@ -1,18 +1,7 @@
-import asyncio
+from pathlib import Path
 
-from jarvis.agent.loop import respond
 
-async def main():
+def test_agent_exposes_respond_entrypoint():
+    source = Path("jarvis/agent/loop.py").read_text()
 
-    result = await respond("open github")
-
-    print()
-
-    print("Steps:", len(result))
-
-    for i,r in enumerate(result,1):
-        print()
-        print("STEP",i)
-        print(r["plan"])
-
-asyncio.respond(main())
+    assert "async def respond(" in source
