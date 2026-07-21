@@ -277,3 +277,89 @@ async def test_repeated_tool_call_is_returned_as_structured_error(monkeypatch):
         and "already attempted" in message.get("content", "")
         for message in chat.messages[2]
     )
+
+
+@pytest.mark.asyncio
+async def test_injected_browser_is_not_closed():
+    from jarvis.agent.loop import respond
+    from jarvis.providers.base import ProviderResponse, ToolCall
+
+    class FakeBrowser:
+        def __init__(self):
+            self.closed = False
+
+        async def close(self):
+            self.closed = True
+
+    class FakeMemory:
+        async def recall(self, context):
+            return ""
+
+        async def record(self, fact):
+            pass
+
+    class FakeChat:
+        async def complete(self, *args, **kwargs):
+            return ProviderResponse(
+                tool_calls=[
+                    ToolCall(
+                        id="done",
+                        tool="finish",
+                        arguments={"response": "Done."},
+                    )
+                ]
+            )
+
+    browser = FakeBrowser()
+    result = await respond(
+        "Complete this task",
+        chat=FakeChat(),
+        memory=FakeMemory(),
+        browser=browser,
+    )
+
+    assert result["response"] == "Done."
+    assert browser.closed is False
+
+
+@pytest.mark.asyncio
+async def test_injected_browser_is_not_closed():
+    from jarvis.agent.loop import respond
+    from jarvis.providers.base import ProviderResponse, ToolCall
+
+    class FakeBrowser:
+        def __init__(self):
+            self.closed = False
+
+        async def close(self):
+            self.closed = True
+
+    class FakeMemory:
+        async def recall(self, context):
+            return ""
+
+        async def record(self, fact):
+            pass
+
+    class FakeChat:
+        async def complete(self, *args, **kwargs):
+            return ProviderResponse(
+                tool_calls=[
+                    ToolCall(
+                        id="done",
+                        tool="finish",
+                        arguments={"response": "Done."},
+                    )
+                ]
+            )
+
+    browser = FakeBrowser()
+    result = await respond(
+        "Complete this task",
+        chat=FakeChat(),
+        memory=FakeMemory(),
+        browser=browser,
+    )
+
+    assert result["response"] == "Done."
+    assert browser.closed is False

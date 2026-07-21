@@ -97,11 +97,14 @@ async def respond(
     plan=None,
     vision=None,
     memory=None,
+    browser=None,
 ):
     total_start = time.perf_counter()
     chat = chat or get_chat(provider_name)
     vision = vision or GeminiVision()
     memory = memory or LocalMemory()
+    owns_browser = browser is None
+    browser = browser or Browser()
     logger.info("respond() received message=%r provider=%s", message, provider_name)
 
     memory_start = time.perf_counter()
@@ -132,7 +135,6 @@ async def respond(
         {"role": "user", "content": message},
     ]
 
-    browser = Browser()
     tool_trace: list[dict[str, Any]] = []
     seen_tool_signatures: set[tuple[str, str]] = set()
     last_tool_result: Any = None
@@ -307,4 +309,5 @@ async def respond(
             "response": final_text,
         }
     finally:
-        await browser.close()
+        if owns_browser:
+            await browser.close()
