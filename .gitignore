@@ -47,3 +47,16 @@ cache/
 # SQLite temp files
 *.db-shm
 *.db-wal
+
+# Virtual environment
+.venv/
+
+# Logs
+logs/
+
+# Open WebUI
+config/open-webui-data/
+
+# Python cache
+__pycache__/
+*.pyc
