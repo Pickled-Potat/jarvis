@@ -34,7 +34,6 @@ packages = [
   "jarvis",
   "jarvis.agent",
   "jarvis.browser",
-  "jarvis.core",
   "jarvis.mcp",
   "jarvis.memory",
   "jarvis.models",

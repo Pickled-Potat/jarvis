@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     GEMINI_MODEL: str = "gemini-2.5-flash"
 
     REQUEST_TIMEOUT: float = 30.0
+    PROVIDER_MAX_ATTEMPTS: int = 2
 
 
 settings = Settings()

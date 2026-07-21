@@ -1,4 +1,4 @@
-"""Provider manager and fallback chain."""
+"""Bounded retry wrapper for one already-selected provider."""
 
 from __future__ import annotations
 
@@ -8,30 +8,26 @@ from jarvis.providers.base import Provider, ProviderError
 
 
 class ProviderChain:
-    """Manages provider registration and fallback."""
+    """Retries one provider; it never changes the task's provider."""
 
-    def __init__(self):
-        self.providers: dict[str, Provider] = {}
+    def __init__(self, provider: Provider, name: str, max_attempts: int = 2):
+        if max_attempts < 1:
+            raise ValueError("max_attempts must be at least 1")
+        self.provider = provider
+        self.name = name
+        self.max_attempts = max_attempts
 
-    def register(self, name: str, provider: Provider):
-        self.providers[name] = provider
+    async def complete(self, messages: list[dict[str, Any]], **kwargs: Any):
+        last_error: Exception | None = None
 
-    async def complete(self, messages: list[dict[str, str]], **kwargs: Any):
-        if not self.providers:
-            raise ProviderError("No providers registered.")
-
-        last_error = None
-
-        for name, provider in self.providers.items():
+        for attempt in range(1, self.max_attempts + 1):
             try:
-                print(f"[CHAIN] Trying {name}")
-                result = await provider.complete(messages, **kwargs)
-                print(f"[CHAIN] Success: {name}")
-                return result
-            except Exception as e:
-                print(f"[CHAIN] Failed: {name} -> {e}")
-                last_error = e
+                return await self.provider.complete(messages, **kwargs)
+            except Exception as exc:
+                last_error = exc
+                if attempt == self.max_attempts:
+                    break
 
         raise ProviderError(
-            f"All providers failed. Last error: {last_error}"
-        )
+            f"{self.name} failed after {self.max_attempts} attempt(s): {last_error}"
+        ) from last_error

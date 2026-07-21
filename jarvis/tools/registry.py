@@ -1,54 +1,110 @@
-"""Tool schemas for native tool calling."""
+"""Tool schemas, validation, and dispatch."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from jarvis.tools import browser as browser_tool
+from jarvis.tools import filesystem as filesystem_tool
+from jarvis.tools import terminal as terminal_tool
+
+
+def _object(
+    properties: dict[str, dict[str, Any]],
+    required: list[str] | None = None,
+) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": required or [],
+        "additionalProperties": False,
+    }
+
+
+def _action_schema(
+    action: str,
+    properties: dict[str, dict[str, Any]] | None = None,
+    required: list[str] | None = None,
+) -> dict[str, Any]:
+    fields = {"action": {"type": "string", "const": action}}
+    fields.update(properties or {})
+    return _object(fields, ["action", *(required or [])])
+
+
+_BROWSER_ACTIONS = {
+    "open": _action_schema("open", {"url": {"type": "string"}}, ["url"]),
+    "search": _action_schema("search", {"query": {"type": "string"}}, ["query"]),
+    "search_open_first": _action_schema(
+        "search_open_first", {"query": {"type": "string"}}, ["query"]
+    ),
+    "youtube_search": _action_schema(
+        "youtube_search", {"query": {"type": "string"}}, ["query"]
+    ),
+    "open_first_result": _action_schema("open_first_result"),
+    "click": _action_schema("click", {"selector": {"type": "string"}}, ["selector"]),
+    "click_text": _action_schema(
+        "click_text", {"text": {"type": "string"}}, ["text"]
+    ),
+    "type": _action_schema(
+        "type",
+        {"selector": {"type": "string"}, "text": {"type": "string"}},
+        ["selector", "text"],
+    ),
+    "press": _action_schema("press", {"key": {"type": "string"}}, ["key"]),
+    "wait": _action_schema("wait", {"ms": {"type": "integer"}}),
+    "back": _action_schema("back"),
+    "forward": _action_schema("forward"),
+    "reload": _action_schema("reload"),
+    "read": _action_schema("read", {"selector": {"type": "string"}}),
+    "state": _action_schema("state"),
+    "dismiss_popups": _action_schema("dismiss_popups"),
+    "screenshot": _action_schema("screenshot", {"path": {"type": "string"}}),
+}
+
+_FILESYSTEM_ACTIONS = {
+    "list": _action_schema("list", {"path": {"type": "string"}}),
+    "read": _action_schema("read", {"path": {"type": "string"}}, ["path"]),
+    "write": _action_schema(
+        "write",
+        {"path": {"type": "string"}, "content": {"type": "string"}},
+        ["path", "content"],
+    ),
+    "mkdir": _action_schema("mkdir", {"path": {"type": "string"}}, ["path"]),
+    "delete": _action_schema("delete", {"path": {"type": "string"}}, ["path"]),
+    "move": _action_schema(
+        "move",
+        {"src": {"type": "string"}, "dst": {"type": "string"}},
+        ["src", "dst"],
+    ),
+    "search": _action_schema("search", {"query": {"type": "string"}}, ["query"]),
+}
+
+_TERMINAL_SCHEMA = _object(
+    {
+        "command": {"type": "string"},
+        "cwd": {"type": "string"},
+        "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
+    },
+    ["command"],
+)
+
+_FINISH_SCHEMA = _object({"response": {"type": "string"}}, ["response"])
 
 TOOL_SCHEMAS = [
     {
         "type": "function",
         "function": {
             "name": "browser",
-            "description": (
-                "Control a live browser. "
-                "Use youtube_search for video/music tasks. "
-                "Use search_open_first when the first result is likely enough. "
-                "Use open_first_result on the current page when you already have a results page. "
-                "Prefer click_text, type, press, back, forward, reload, read, and state to continue on the current page instead of re-searching. "
-                "Use dismiss_popups if a cookie or consent banner blocks interaction."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "action": {
-                        "type": "string",
-                        "enum": [
-                            "open",
-                            "search",
-                            "search_open_first",
-                            "youtube_search",
-                            "open_first_result",
-                            "click",
-                            "click_text",
-                            "type",
-                            "press",
-                            "wait",
-                            "back",
-                            "forward",
-                            "reload",
-                            "read",
-                            "state",
-                            "dismiss_popups",
-                            "screenshot",
-                        ],
-                    },
-                    "url": {"type": "string"},
-                    "query": {"type": "string"},
-                    "selector": {"type": "string"},
-                    "text": {"type": "string"},
-                    "key": {"type": "string"},
-                    "ms": {"type": "integer"},
-                    "path": {"type": "string"},
-                },
-                "required": ["action"],
-                "additionalProperties": True,
-            },
+            "description": "Control the live browser.",
+            "parameters": {"oneOf": list(_BROWSER_ACTIONS.values())},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "filesystem",
+            "description": "Read, write, list, search, move, and create workspace files.",
+            "parameters": {"oneOf": list(_FILESYSTEM_ACTIONS.values())},
         },
     },
     {
@@ -56,35 +112,96 @@ TOOL_SCHEMAS = [
         "function": {
             "name": "terminal",
             "description": "Run a terminal command.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "command": {"type": "string"},
-                    "confirmed": {"type": "boolean"},
-                },
-                "required": ["command"],
-                "additionalProperties": True,
-            },
+            "parameters": _TERMINAL_SCHEMA,
         },
     },
     {
         "type": "function",
         "function": {
-            "name": "filesystem",
-            "description": "Read, write, list, search, move and create files.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "action":{"type":"string"},
-                    "path":{"type":"string"},
-                    "content":{"type":"string"},
-                    "query":{"type":"string"},
-                    "src":{"type":"string"},
-                    "dst":{"type":"string"}
-                },
-                "required":["action"],
-                "additionalProperties":True
-            }
-        }
-    }
+            "name": "finish",
+            "description": "Complete the task and return the final response.",
+            "parameters": _FINISH_SCHEMA,
+        },
+    },
 ]
+
+
+def _validate_object(
+    arguments: dict[str, Any],
+    schema: dict[str, Any],
+) -> dict[str, str] | None:
+    if not isinstance(arguments, dict):
+        return {"error": "tool arguments must be an object"}
+
+    properties = schema["properties"]
+    unknown = sorted(set(arguments) - set(properties))
+    if unknown:
+        return {"error": f"unexpected argument(s): {', '.join(unknown)}"}
+
+    missing = [name for name in schema["required"] if name not in arguments]
+    if missing:
+        return {"error": f"missing required argument(s): {', '.join(missing)}"}
+
+    for name, value in arguments.items():
+        expected = properties[name].get("type")
+        if expected == "string" and not isinstance(value, str):
+            return {"error": f"{name} must be a string"}
+        if expected == "integer":
+            if not isinstance(value, int) or isinstance(value, bool):
+                return {"error": f"{name} must be an integer"}
+
+            minimum = properties[name].get("minimum")
+            if minimum is not None and value < minimum:
+                return {"error": f"{name} must be at least {minimum}"}
+
+            maximum = properties[name].get("maximum")
+            if maximum is not None and value > maximum:
+                return {"error": f"{name} must be at most {maximum}"}
+
+    return None
+
+
+def validate(tool: str, arguments: dict[str, Any]) -> dict[str, str] | None:
+    if tool == "browser":
+        action = arguments.get("action") if isinstance(arguments, dict) else None
+        schema = _BROWSER_ACTIONS.get(action)
+        return (
+            _validate_object(arguments, schema)
+            if schema
+            else {"error": f"unknown browser action: {action!r}"}
+        )
+
+    if tool == "filesystem":
+        action = arguments.get("action") if isinstance(arguments, dict) else None
+        schema = _FILESYSTEM_ACTIONS.get(action)
+        return (
+            _validate_object(arguments, schema)
+            if schema
+            else {"error": f"unknown filesystem action: {action!r}"}
+        )
+
+    if tool == "terminal":
+        return _validate_object(arguments, _TERMINAL_SCHEMA)
+
+    if tool == "finish":
+        return _validate_object(arguments, _FINISH_SCHEMA)
+
+    return {"error": f"unknown tool: {tool}"}
+
+
+async def dispatch(browser: Any, tool: str, arguments: dict[str, Any]) -> Any:
+    error = validate(tool, arguments)
+    if error:
+        return error
+
+    try:
+        if tool == "browser":
+            return await browser_tool.run(browser, arguments)
+        if tool == "filesystem":
+            return await filesystem_tool.run(arguments)
+        if tool == "terminal":
+            return await terminal_tool.run(arguments)
+    except Exception:
+        return {"error": f"tool failed: {tool}"}
+
+    return {"error": f"unknown tool: {tool}"}

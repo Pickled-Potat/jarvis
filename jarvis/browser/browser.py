@@ -297,9 +297,10 @@ class Browser:
         await self.start()
         await self._dismiss_common_popups()
         logger.info("screenshot %s", path)
-        await self.page.screenshot(path=path)
+        image_bytes = await self.page.screenshot(path=path)
         return {
             "file": path,
+            "image_bytes": image_bytes,
             "title": await self.page.title(),
             "url": self.page.url,
             "site": self._site(),

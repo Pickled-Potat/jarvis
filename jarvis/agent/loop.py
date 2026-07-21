@@ -5,18 +5,14 @@ import time
 from typing import Any
 
 from jarvis.debug import get_logger, setup_logging
-from jarvis.memory.store import build_context, remember
-from jarvis.tools.terminal import run as terminal_tool
+from jarvis.memory import LegacyMemory
 from jarvis.providers.manager import get_chat
 from jarvis.browser.browser import Browser
-from jarvis.tools.browser import run as browser_tool
-from jarvis.tools.filesystem import run as filesystem_tool
-from jarvis.tools.registry import TOOL_SCHEMAS
+from jarvis.tools.registry import TOOL_SCHEMAS, dispatch
+from jarvis.vision import GeminiVision
 
 setup_logging()
 logger = get_logger(__name__)
-
-chat = get_chat()
 
 SYSTEM_PROMPT = """You are Jarvis.
 
@@ -46,7 +42,7 @@ def _tool_result_text(result: Any) -> str:
         return repr(result)
 
 
-async def _model_call(messages: list[dict[str, Any]]):
+async def _model_call(chat, messages: list[dict[str, Any]]):
     return await chat.complete(
         messages,
         temperature=0,
@@ -56,13 +52,47 @@ async def _model_call(messages: list[dict[str, Any]]):
     )
 
 
-async def respond(message: str):
+async def _describe_screenshot(
+    result: Any,
+    vision: Any,
+    *,
+    context: str,
+) -> Any:
+    if not isinstance(result, dict):
+        return result
+
+    image = result.pop("image_bytes", None)
+    if not isinstance(image, bytes):
+        return result
+
+    try:
+        description = await vision.describe(image, context=context)
+        result["vision"] = {"description": description.description}
+    except Exception as exc:
+        logger.warning("vision description failed: %s", exc)
+        result["vision"] = {"error": "screenshot captured but could not be described"}
+
+    return result
+
+
+async def respond(
+    message: str,
+    provider_name: str = "gemini",
+    *,
+    chat=None,
+    plan=None,
+    vision=None,
+    memory=None,
+):
     total_start = time.perf_counter()
-    logger.info("respond() received message=%r", message)
+    chat = chat or get_chat(provider_name)
+    vision = vision or GeminiVision()
+    memory = memory or LegacyMemory()
+    logger.info("respond() received message=%r provider=%s", message, provider_name)
 
     memory_start = time.perf_counter()
-    memory_context = build_context(message)
-    logger.info("memory build_context took %.3fs", time.perf_counter() - memory_start)
+    memory_context = await memory.recall(message)
+    logger.info("memory recall took %.3fs", time.perf_counter() - memory_start)
 
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": SYSTEM_PROMPT},
@@ -70,12 +100,27 @@ async def respond(message: str):
             "role": "system",
             "content": f"Relevant memory:\n{memory_context or 'None'}",
         },
+        *(
+            [{
+                "role": "system",
+                "content": (
+                    "Execution plan for this task:\n"
+                    + "\n".join(
+                        f"{index}. {subgoal}"
+                        for index, subgoal in enumerate(plan.subgoals, start=1)
+                    )
+                    + "\nFollow this plan when useful, but adapt to tool results."
+                ),
+            }]
+            if plan is not None
+            else []
+        ),
         {"role": "user", "content": message},
     ]
 
     browser = Browser()
     tool_trace: list[dict[str, Any]] = []
-    last_tool_signature: tuple[str, str] | None = None
+    seen_tool_signatures: set[tuple[str, str]] = set()
     last_tool_result: Any = None
     final_text = ""
 
@@ -83,7 +128,7 @@ async def respond(message: str):
         logger.info("agent round %d starting", round_no)
 
         model_start = time.perf_counter()
-        response = await _model_call(messages)
+        response = await _model_call(chat, messages)
         model_dt = time.perf_counter() - model_start
 
         logger.info(
@@ -99,33 +144,63 @@ async def respond(message: str):
         logger.debug("agent round %d text=%r", round_no, response.text)
 
         if not response.tool_calls:
-            final_text = response.text or ""
-            logger.info("agent round %d returned no tool calls", round_no)
-            break
+            logger.warning("agent round %d returned text without finish", round_no)
+            messages.append(
+                {
+                    "role": "assistant",
+                    "content": response.text or "",
+                }
+            )
+            messages.append(
+                {
+                    "role": "system",
+                    "content": (
+                        "Protocol violation: do not answer with plain text. "
+                        "Call a tool if more work is needed, or call finish "
+                        "with the final response."
+                    ),
+                }
+            )
+            continue
 
         logger.info("agent round %d returned %d tool calls", round_no, len(response.tool_calls))
 
-        assistant_tool_calls = []
-        repeated = False
+        finish_calls = [tc for tc in response.tool_calls if tc.tool == "finish"]
+        if finish_calls:
+            final_text = str(finish_calls[0].arguments.get("response", "")).strip()
+            if not final_text:
+                final_text = "I could not complete the task because finish had no response."
+            break
 
-        for tc in response.tool_calls:
+        assistant_tool_calls = []
+        repeated_call_ids: set[str] = set()
+
+        for call_index, tc in enumerate(response.tool_calls, start=1):
+            call_id = tc.id or f"{tc.tool}-{round_no}-{call_index}"
             sig = (
                 tc.tool,
                 json.dumps(tc.arguments, sort_keys=True, ensure_ascii=False, default=str),
             )
 
-            if sig == last_tool_signature:
-                logger.warning("repeated tool call detected tool=%s args=%s", tc.tool, tc.arguments)
-                final_text = "I got stuck repeating the same tool call."
-                repeated = True
-                break
+            if sig in seen_tool_signatures:
+                logger.warning(
+                    "repeated tool call detected tool=%s args=%s",
+                    tc.tool,
+                    tc.arguments,
+                )
+                repeated_call_ids.add(call_id)
+            else:
+                seen_tool_signatures.add(sig)
 
-            last_tool_signature = sig
-
-            logger.info("planned tool call tool=%s id=%s args=%s", tc.tool, tc.id, tc.arguments)
+            logger.info(
+                "planned tool call tool=%s id=%s args=%s",
+                tc.tool,
+                call_id,
+                tc.arguments,
+            )
             assistant_tool_calls.append(
                 {
-                    "id": tc.id or f"{tc.tool}-{round_no}",
+                    "id": call_id,
                     "type": "function",
                     "function": {
                         "name": tc.tool,
@@ -133,9 +208,6 @@ async def respond(message: str):
                     },
                 }
             )
-
-        if repeated:
-            break
 
         messages.append(
             {
@@ -145,22 +217,34 @@ async def respond(message: str):
             }
         )
 
-        for tc in response.tool_calls:
+        for call_index, tc in enumerate(response.tool_calls, start=1):
+            call_id = tc.id or f"{tc.tool}-{round_no}-{call_index}"
             tool_start = time.perf_counter()
 
-            try:
-                if tc.tool == "browser":
-                    result = await browser_tool(browser, tc.arguments)
-                elif tc.tool == "terminal":
-                    result = await terminal_tool(tc.arguments)
-                elif tc.tool == "filesystem":
-                    result = await filesystem_tool(tc.arguments)
-                else:
-                    result = {"error": f"unknown tool: {tc.tool}"}
-                    logger.error("unknown tool requested: %s", tc.tool)
-            except Exception:
-                logger.exception("tool failed tool=%s id=%s args=%s", tc.tool, tc.id, tc.arguments)
-                result = {"error": f"tool failed: {tc.tool}"}
+            if call_id in repeated_call_ids:
+                result = {
+                    "error": (
+                        "This exact tool call was already attempted during this task. "
+                        "Inspect its earlier result, choose a different action, or call finish."
+                    )
+                }
+            else:
+                result = await dispatch(browser, tc.tool, tc.arguments)
+            result = await _describe_screenshot(
+                result,
+                vision,
+                context=(
+                    f"User task: {message}\n"
+                    f"Browser action: {tc.arguments.get('action', tc.tool)}"
+                ),
+            )
+            if isinstance(result, dict) and "error" in result:
+                logger.warning(
+                    "tool rejected or failed tool=%s id=%s result=%s",
+                    tc.tool,
+                    tc.id,
+                    result,
+                )
 
             tool_dt = time.perf_counter() - tool_start
             last_tool_result = result
@@ -179,7 +263,7 @@ async def respond(message: str):
             messages.append(
                 {
                     "role": "tool",
-                    "tool_call_id": tc.id or f"{tc.tool}-{round_no}",
+                    "tool_call_id": call_id,
                     "content": _tool_result_text(result),
                 }
             )
@@ -188,14 +272,15 @@ async def respond(message: str):
         logger.warning("max tool rounds reached")
 
     memory_write_start = time.perf_counter()
-    remember(f"User: {message}\nAssistant: {final_text}")
-    logger.info("memory remember took %.3fs", time.perf_counter() - memory_write_start)
+    await memory.record(f"User: {message}\nAssistant: {final_text}")
+    logger.info("memory record took %.3fs", time.perf_counter() - memory_write_start)
     logger.info("respond() finished in %.3fs", time.perf_counter() - total_start)
 
     try:
         return {
             "plan": {
-                "type": "agent",
+                "type": "planned-agent" if plan is not None else "agent",
+                "subgoals": list(plan.subgoals) if plan is not None else [],
                 "tool_rounds": len(tool_trace),
                 "used_tools": bool(tool_trace),
             },

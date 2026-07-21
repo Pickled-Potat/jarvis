@@ -1,40 +1,40 @@
 from __future__ import annotations
 
 from jarvis.config import settings
+from jarvis.providers.base import ProviderError
 from jarvis.providers.chain import ProviderChain
 from jarvis.providers.gemini import GeminiProvider
 from jarvis.providers.groq import GroqProvider
 
 
 class ProviderManager:
-    def __init__(self):
-        self._provider = getattr(settings, "JARVIS_PROVIDER", "groq").lower()
+    def chat(self, name: str) -> ProviderChain:
+        providers = {
+            "gemini": GeminiProvider,
+            "groq": GroqProvider,
+        }
 
-    def chat(self) -> ProviderChain:
-        chain = ProviderChain()
+        try:
+            provider_class = providers[name.lower()]
+        except KeyError as exc:
+            raise ProviderError(f"Unknown provider: {name!r}") from exc
 
-        if self._provider == "gemini":
-            chain.register("gemini", GeminiProvider())
-            chain.register("groq", GroqProvider())
-        else:
-            chain.register("groq", GroqProvider())
-            chain.register("gemini", GeminiProvider())
-
-        return chain
+        return ProviderChain(
+            provider=provider_class(),
+            name=name.lower(),
+            max_attempts=settings.PROVIDER_MAX_ATTEMPTS,
+        )
 
     def planner(self) -> ProviderChain:
-        chain = ProviderChain()
-        chain.register("groq", GroqProvider())
-        chain.register("gemini", GeminiProvider())
-        return chain
+        return self.chat("gemini")
 
 
 _manager = ProviderManager()
 
 
-def get_chat():
-    return _manager.chat()
+def get_chat(name: str = "gemini") -> ProviderChain:
+    return _manager.chat(name)
 
 
-def get_planner():
+def get_planner() -> ProviderChain:
     return _manager.planner()
