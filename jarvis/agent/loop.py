@@ -113,7 +113,7 @@ def _explicit_memory_fact(message: str) -> str | None:
 
 async def respond(
     message: str,
-    provider_name: str = "gemini",
+    provider_name: str = "groq",
     *,
     chat=None,
     plan=None,

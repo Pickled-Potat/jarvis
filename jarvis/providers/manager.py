@@ -26,7 +26,7 @@ class ProviderManager:
         )
 
     def planner(self) -> ProviderChain:
-        return self.chat("gemini")
+        return self.chat(settings.JARVIS_PROVIDER)
 
 
 _manager = ProviderManager()

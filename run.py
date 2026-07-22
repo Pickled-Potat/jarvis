@@ -38,7 +38,7 @@ async def main():
 
         try:
             decision = route(msg)
-            plan = await GeminiPlanner().plan(msg) if decision.needs_plan else None
+            plan = None
             result = await respond(
                 msg,
                 provider_name=decision.provider or "groq",
