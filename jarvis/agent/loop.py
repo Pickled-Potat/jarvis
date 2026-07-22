@@ -182,33 +182,13 @@ async def respond(
         logger.debug("agent round %d text=%r", round_no, response.text)
 
         if not response.tool_calls:
-            logger.warning("agent round %d returned text without finish", round_no)
-            messages.append(
-                {
-                    "role": "assistant",
-                    "content": response.text or "",
-                }
-            )
-            messages.append(
-                {
-                    "role": "system",
-                    "content": (
-                        "Protocol violation: do not answer with plain text. "
-                        "Call a tool if more work is needed, or call finish "
-                        "with the final response."
-                    ),
-                }
-            )
-            continue
+            final_text = (response.text or "").strip()
+            if not final_text:
+                final_text = "I could not complete the task."
+            logger.info("agent round %d completed with plain text response", round_no)
+            break
 
         logger.info("agent round %d returned %d tool calls", round_no, len(response.tool_calls))
-
-        finish_calls = [tc for tc in response.tool_calls if tc.tool == "finish"]
-        if finish_calls:
-            final_text = str(finish_calls[0].arguments.get("response", "")).strip()
-            if not final_text:
-                final_text = "I could not complete the task because finish had no response."
-            break
 
         assistant_tool_calls = []
         repeated_call_ids: set[str] = set()
@@ -247,13 +227,15 @@ async def respond(
                 }
             )
 
-        messages.append(
-            {
-                "role": "assistant",
-                "content": response.text or "",
-                "tool_calls": assistant_tool_calls,
-            }
-        )
+        assistant_message = {
+            "role": "assistant",
+            "content": response.text or "",
+            "tool_calls": assistant_tool_calls,
+        }
+        if response.native_message is not None:
+            assistant_message["native_message"] = response.native_message
+
+        messages.append(assistant_message)
 
         for call_index, tc in enumerate(response.tool_calls, start=1):
             call_id = tc.id or f"{tc.tool}-{round_no}-{call_index}"
@@ -263,7 +245,7 @@ async def respond(
                 result = {
                     "error": (
                         "This exact tool call was already attempted during this task. "
-                        "Inspect its earlier result, choose a different action, or call finish."
+                        "Inspect its earlier result and choose a different action."
                     )
                 }
             else:

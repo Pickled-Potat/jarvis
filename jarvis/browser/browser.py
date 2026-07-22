@@ -148,7 +148,7 @@ class Browser:
     async def open(self, url: str):
         await self.start()
 
-        if not url.startswith(("http://", "https://")):
+        if "://" not in url:
             url = "https://" + url
 
         logger.info("goto %s", url)

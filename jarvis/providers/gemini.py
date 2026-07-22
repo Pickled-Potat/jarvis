@@ -11,6 +11,34 @@ from jarvis.providers.base import ProviderResponse, ToolCall
 
 
 class GeminiProvider:
+    @staticmethod
+    def _native_message_dict(content):
+        if content is None:
+            return None
+        if hasattr(content, "model_dump"):
+            return content.model_dump(exclude_none=False)
+        if hasattr(content, "__dict__"):
+            data = dict(content.__dict__)
+            parts = data.get("parts")
+            if parts is not None:
+                normalized_parts = []
+                for part in parts:
+                    if hasattr(part, "model_dump"):
+                        normalized_parts.append(part.model_dump(exclude_none=False))
+                    elif hasattr(part, "__dict__"):
+                        part_data = dict(part.__dict__)
+                        fc = part_data.get("function_call") or part_data.get("functionCall")
+                        if fc is not None and hasattr(fc, "__dict__"):
+                            fc_data = dict(fc.__dict__)
+                            part_data.pop("function_call", None)
+                            part_data["functionCall"] = fc_data
+                        normalized_parts.append(part_data)
+                    else:
+                        normalized_parts.append(part)
+                data["parts"] = normalized_parts
+            return data
+        return None
+
     def __init__(self):
         self._client = None
 
@@ -60,6 +88,24 @@ class GeminiProvider:
                 continue
 
             if role == "assistant":
+                native = message.get("native_message")
+                if native:
+                    model_content = types.Content.model_validate(native)
+                    for part in model_content.parts or []:
+                        function_call = getattr(part, "function_call", None) or getattr(part, "functionCall", None)
+                        if function_call and getattr(function_call, "name", None):
+                            call_id = None
+                            for call in message.get("tool_calls", []):
+                                function = call.get("function", {})
+                                if function.get("name") == function_call.name:
+                                    call_id = call.get("id")
+                                    if call_id:
+                                        break
+                            if call_id:
+                                call_names[call_id] = function_call.name
+                    contents.append(model_content)
+                    continue
+
                 parts = []
                 if message.get("content"):
                     parts.append(types.Part(text=str(message["content"])))
@@ -164,4 +210,9 @@ class GeminiProvider:
                 getattr(candidate, "finish_reason", None) if candidate else None
             ),
             raw=response.model_dump(),
+            native_message=(
+                self._native_message_dict(candidate.content)
+                if candidate and candidate.content
+                else None
+            ),
         )

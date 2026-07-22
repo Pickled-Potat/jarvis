@@ -27,6 +27,7 @@ class ProviderResponse:
     output_tokens: int | None = None
     finish_reason: str | None = None
     raw: dict[str, Any] = field(default_factory=dict)
+    native_message: dict[str, Any] | None = None
 
 
 class ProviderError(Exception):

@@ -4,12 +4,16 @@ from __future__ import annotations
 
 from typing import Any
 
+from jarvis.debug import get_logger
+
 from jarvis.tools import browser as browser_tool
 from jarvis.tools import clipboard as clipboard_tool
 from jarvis.tools import desktop as desktop_tool
 from jarvis.tools import filesystem as filesystem_tool
 from jarvis.tools import reminder as reminder_tool
 from jarvis.tools import terminal as terminal_tool
+
+logger = get_logger(__name__)
 
 
 def _object(
@@ -107,7 +111,6 @@ _TERMINAL_SCHEMA = _object(
     ["command"],
 )
 
-_FINISH_SCHEMA = _object({"response": {"type": "string"}}, ["response"])
 
 TOOL_SCHEMAS = [
     {
@@ -156,14 +159,6 @@ TOOL_SCHEMAS = [
             "name": "terminal",
             "description": "Run a terminal command.",
             "parameters": _TERMINAL_SCHEMA,
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "finish",
-            "description": "Complete the task and return the final response.",
-            "parameters": _FINISH_SCHEMA,
         },
     },
 ]
@@ -247,8 +242,6 @@ def validate(tool: str, arguments: dict[str, Any]) -> dict[str, str] | None:
     if tool == "terminal":
         return _validate_object(arguments, _TERMINAL_SCHEMA)
 
-    if tool == "finish":
-        return _validate_object(arguments, _FINISH_SCHEMA)
 
     return {"error": f"unknown tool: {tool}"}
 

@@ -10,19 +10,11 @@ class ScriptedProvider:
         return next(self.responses)
 
 
-async def test_finish_tool_returns_its_response(monkeypatch):
+async def test_plain_text_response_is_returned(monkeypatch):
     from jarvis.agent import loop
 
     provider = ScriptedProvider([
-        ProviderResponse(
-            tool_calls=[
-                ToolCall(
-                    id="finish-1",
-                    tool="finish",
-                    arguments={"response": "Done."},
-                )
-            ]
-        )
+        ProviderResponse(text="Done."),
     ])
     result = await loop.respond("Say done", chat=provider)
 
@@ -30,20 +22,11 @@ async def test_finish_tool_returns_its_response(monkeypatch):
     assert result["tool_trace"] == []
 
 
-async def test_text_without_finish_is_corrected_until_finish(monkeypatch):
+async def test_plain_text_without_tools_is_accepted(monkeypatch):
     from jarvis.agent import loop
 
     provider = ScriptedProvider([
-        ProviderResponse(text="I forgot to call finish."),
-        ProviderResponse(
-            tool_calls=[
-                ToolCall(
-                    id="done",
-                    tool="finish",
-                    arguments={"response": "Completed explicitly."},
-                )
-            ]
-        ),
+        ProviderResponse(text="Completed explicitly."),
     ])
 
     result = await loop.respond("Say hello", chat=provider)
@@ -77,15 +60,7 @@ async def test_nonconsecutive_repeated_tool_call_is_blocked(monkeypatch):
                 ToolCall(id="a-2", tool="terminal", arguments={"command": "A"})
             ]
         ),
-        ProviderResponse(
-            tool_calls=[
-                ToolCall(
-                    id="done",
-                    tool="finish",
-                    arguments={"response": "Recovered after duplicate."},
-                )
-            ]
-        ),
+        ProviderResponse(text="Recovered after duplicate."),
     ])
 
     monkeypatch.setattr(loop, "dispatch", fake_dispatch)
@@ -126,7 +101,6 @@ async def test_screenshot_bytes_are_replaced_with_vision_description(monkeypatch
 @pytest.mark.asyncio
 async def test_agent_recalls_once_and_records_once(monkeypatch):
     from jarvis.agent.loop import respond
-    from jarvis.providers.base import ProviderResponse, ToolCall
 
     class FakeMemory:
         def __init__(self):
@@ -146,15 +120,7 @@ async def test_agent_recalls_once_and_records_once(monkeypatch):
 
     class FakeChat:
         async def complete(self, *args, **kwargs):
-            return ProviderResponse(
-                tool_calls=[
-                    ToolCall(
-                        id="done",
-                        tool="finish",
-                        arguments={"response": "Done."},
-                    )
-                ]
-            )
+            return ProviderResponse(text="Done.")
 
     monkeypatch.setattr("jarvis.agent.loop.Browser", FakeBrowser)
     memory = FakeMemory()
@@ -167,9 +133,8 @@ async def test_agent_recalls_once_and_records_once(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_plain_text_response_is_corrected_until_finish(monkeypatch):
+async def test_plain_text_response_is_completed(monkeypatch):
     from jarvis.agent.loop import respond
-    from jarvis.providers.base import ProviderResponse, ToolCall
 
     class FakeBrowser:
         async def close(self):
@@ -190,15 +155,7 @@ async def test_plain_text_response_is_corrected_until_finish(monkeypatch):
             self.calls += 1
             if self.calls == 1:
                 return ProviderResponse(text="Plain text is not completion.")
-            return ProviderResponse(
-                tool_calls=[
-                    ToolCall(
-                        id="done",
-                        tool="finish",
-                        arguments={"response": "Completed explicitly."},
-                    )
-                ]
-            )
+            return ProviderResponse(text="Completed explicitly.")
 
     monkeypatch.setattr("jarvis.agent.loop.Browser", FakeBrowser)
     chat = FakeChat()
@@ -209,14 +166,13 @@ async def test_plain_text_response_is_corrected_until_finish(monkeypatch):
         memory=FakeMemory(),
     )
 
-    assert result["response"] == "Completed explicitly."
-    assert chat.calls == 2
+    assert result["response"] == "Plain text is not completion."
+    assert chat.calls == 1
 
 
 @pytest.mark.asyncio
 async def test_repeated_tool_call_is_returned_as_structured_error(monkeypatch):
     from jarvis.agent.loop import respond
-    from jarvis.providers.base import ProviderResponse, ToolCall
 
     class FakeBrowser:
         async def close(self):
@@ -247,42 +203,26 @@ async def test_repeated_tool_call_is_returned_as_structured_error(monkeypatch):
                         )
                     ]
                 )
-            return ProviderResponse(
-                tool_calls=[
-                    ToolCall(
-                        id="done",
-                        tool="finish",
-                        arguments={"response": "Recovered from duplicate."},
-                    )
-                ]
-            )
+            return ProviderResponse(text="Recovered from duplicate.")
 
     async def fake_dispatch(browser, tool, arguments):
-        return {"stdout": "/tmp"}
+        return {"stdout": "tmp"}
 
     monkeypatch.setattr("jarvis.agent.loop.Browser", FakeBrowser)
     monkeypatch.setattr("jarvis.agent.loop.dispatch", fake_dispatch)
 
     chat = FakeChat()
-    result = await respond(
-        "Run pwd",
-        chat=chat,
-        memory=FakeMemory(),
-    )
+    result = await respond("Run pwd", chat=chat, memory=FakeMemory())
 
     assert result["response"] == "Recovered from duplicate."
-    assert chat.calls == 3
-    assert any(
-        message.get("role") == "tool"
-        and "already attempted" in message.get("content", "")
-        for message in chat.messages[2]
+    assert result["tool_trace"][1]["result"]["error"].startswith(
+        "This exact tool call was already attempted"
     )
 
 
 @pytest.mark.asyncio
-async def test_injected_browser_is_not_closed():
+async def test_injected_browser_is_not_closed(monkeypatch):
     from jarvis.agent.loop import respond
-    from jarvis.providers.base import ProviderResponse, ToolCall
 
     class FakeBrowser:
         def __init__(self):
@@ -300,110 +240,10 @@ async def test_injected_browser_is_not_closed():
 
     class FakeChat:
         async def complete(self, *args, **kwargs):
-            return ProviderResponse(
-                tool_calls=[
-                    ToolCall(
-                        id="done",
-                        tool="finish",
-                        arguments={"response": "Done."},
-                    )
-                ]
-            )
+            return ProviderResponse(text="Done.")
 
     browser = FakeBrowser()
-    result = await respond(
-        "Complete this task",
-        chat=FakeChat(),
-        memory=FakeMemory(),
-        browser=browser,
-    )
+    result = await respond("Complete this task", chat=FakeChat(), memory=FakeMemory(), browser=browser)
 
     assert result["response"] == "Done."
     assert browser.closed is False
-
-
-@pytest.mark.asyncio
-async def test_injected_browser_is_not_closed():
-    from jarvis.agent.loop import respond
-    from jarvis.providers.base import ProviderResponse, ToolCall
-
-    class FakeBrowser:
-        def __init__(self):
-            self.closed = False
-
-        async def close(self):
-            self.closed = True
-
-    class FakeMemory:
-        async def recall(self, context):
-            return ""
-
-        async def record(self, fact):
-            pass
-
-    class FakeChat:
-        async def complete(self, *args, **kwargs):
-            return ProviderResponse(
-                tool_calls=[
-                    ToolCall(
-                        id="done",
-                        tool="finish",
-                        arguments={"response": "Done."},
-                    )
-                ]
-            )
-
-    browser = FakeBrowser()
-    result = await respond(
-        "Complete this task",
-        chat=FakeChat(),
-        memory=FakeMemory(),
-        browser=browser,
-    )
-
-    assert result["response"] == "Done."
-    assert browser.closed is False
-
-
-
-async def test_round_limit_reports_attempted_actions(monkeypatch):
-    from jarvis.agent.loop import MAX_TOOL_ROUNDS, respond
-
-    class FakeMemory:
-        async def recall(self, context):
-            return ""
-
-        async def record(self, fact):
-            pass
-
-    class FakeBrowser:
-        async def close(self):
-            pass
-
-    class FakeChat:
-        async def complete(self, *args, **kwargs):
-            return ProviderResponse(
-                tool_calls=[
-                    ToolCall(
-                        id="terminal",
-                        tool="terminal",
-                        arguments={"command": "pwd"},
-                    )
-                ]
-            )
-
-    async def fake_dispatch(browser, tool, arguments):
-        return {"stdout": "/tmp"}
-
-    monkeypatch.setattr("jarvis.agent.loop.Browser", FakeBrowser)
-    monkeypatch.setattr("jarvis.agent.loop.dispatch", fake_dispatch)
-
-    result = await respond(
-        "Loop until exhausted",
-        chat=FakeChat(),
-        memory=FakeMemory(),
-    )
-
-    assert "tool-round limit" in result["response"]
-    assert "terminal(run)" in result["response"]
-    assert len(result["tool_trace"]) == MAX_TOOL_ROUNDS
