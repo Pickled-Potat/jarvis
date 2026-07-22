@@ -363,3 +363,47 @@ async def test_injected_browser_is_not_closed():
 
     assert result["response"] == "Done."
     assert browser.closed is False
+
+
+
+async def test_round_limit_reports_attempted_actions(monkeypatch):
+    from jarvis.agent.loop import MAX_TOOL_ROUNDS, respond
+
+    class FakeMemory:
+        async def recall(self, context):
+            return ""
+
+        async def record(self, fact):
+            pass
+
+    class FakeBrowser:
+        async def close(self):
+            pass
+
+    class FakeChat:
+        async def complete(self, *args, **kwargs):
+            return ProviderResponse(
+                tool_calls=[
+                    ToolCall(
+                        id="terminal",
+                        tool="terminal",
+                        arguments={"command": "pwd"},
+                    )
+                ]
+            )
+
+    async def fake_dispatch(browser, tool, arguments):
+        return {"stdout": "/tmp"}
+
+    monkeypatch.setattr("jarvis.agent.loop.Browser", FakeBrowser)
+    monkeypatch.setattr("jarvis.agent.loop.dispatch", fake_dispatch)
+
+    result = await respond(
+        "Loop until exhausted",
+        chat=FakeChat(),
+        memory=FakeMemory(),
+    )
+
+    assert "tool-round limit" in result["response"]
+    assert "terminal(run)" in result["response"]
+    assert len(result["tool_trace"]) == MAX_TOOL_ROUNDS

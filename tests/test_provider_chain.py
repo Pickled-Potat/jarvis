@@ -42,3 +42,15 @@ async def test_chain_reports_failure_after_bounded_retries():
         await chain.complete([])
 
     assert provider.calls == 2
+
+
+
+async def test_chain_logs_each_failed_attempt(caplog):
+    provider = AlwaysFailingProvider()
+    chain = ProviderChain(provider, "test", max_attempts=2)
+
+    with pytest.raises(ProviderError):
+        await chain.complete([])
+
+    assert "attempt=1/2" in caplog.text
+    assert "attempt=2/2" in caplog.text

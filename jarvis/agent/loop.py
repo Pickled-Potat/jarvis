@@ -42,6 +42,28 @@ def _tool_result_text(result: Any) -> str:
         return repr(result)
 
 
+def _round_limit_message(tool_trace: list[dict[str, Any]]) -> str:
+    if not tool_trace:
+        return (
+            "I stopped after reaching the tool-round limit before completing "
+            "the task. No tool action completed."
+        )
+
+    attempted = ", ".join(
+        f"{item['tool']}({item['arguments'].get('action', 'run')})"
+        for item in tool_trace
+    )
+    failures = sum(
+        isinstance(item["result"], dict) and "error" in item["result"]
+        for item in tool_trace
+    )
+    suffix = f" {failures} action(s) returned an error." if failures else ""
+    return (
+        "I stopped after reaching the tool-round limit. "
+        f"Attempted: {attempted}.{suffix}"
+    )
+
+
 async def _model_call(chat, messages: list[dict[str, Any]]):
     return await chat.complete(
         messages,
@@ -285,8 +307,8 @@ async def respond(
                 }
             )
     else:
-        final_text = "I got stuck in a tool loop."
-        logger.warning("max tool rounds reached")
+        final_text = _round_limit_message(tool_trace)
+        logger.warning("max tool rounds reached tool_count=%d", len(tool_trace))
 
     memory_write_start = time.perf_counter()
     explicit_memory = _explicit_memory_fact(message)

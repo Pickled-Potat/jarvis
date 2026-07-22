@@ -272,6 +272,7 @@ async def dispatch(browser: Any, tool: str, arguments: dict[str, Any]) -> Any:
         if tool == "terminal":
             return await terminal_tool.run(arguments)
     except Exception:
+        logger.exception("tool dispatch failed tool=%s", tool)
         return {"error": f"tool failed: {tool}"}
 
     return {"error": f"unknown tool: {tool}"}

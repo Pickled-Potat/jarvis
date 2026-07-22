@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
+from jarvis.debug import get_logger
 from jarvis.providers.base import Provider, ProviderError
+
+logger = get_logger(__name__)
 
 
 class ProviderChain:
@@ -21,12 +25,19 @@ class ProviderChain:
         last_error: Exception | None = None
 
         for attempt in range(1, self.max_attempts + 1):
+            started = time.perf_counter()
             try:
                 return await self.provider.complete(messages, **kwargs)
             except Exception as exc:
                 last_error = exc
-                if attempt == self.max_attempts:
-                    break
+                logger.warning(
+                    "provider request failed provider=%s attempt=%d/%d error=%s elapsed=%.3fs",
+                    self.name,
+                    attempt,
+                    self.max_attempts,
+                    type(exc).__name__,
+                    time.perf_counter() - started,
+                )
 
         raise ProviderError(
             f"{self.name} failed after {self.max_attempts} attempt(s): {last_error}"
