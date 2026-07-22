@@ -11,9 +11,9 @@ client = Groq(api_key=settings.GROQ_API_KEY)
 
 
 class GroqProvider:
-    async def complete(self, messages, **kwargs):
+    def _complete_with_model(self, model: str, messages, **kwargs):
         request = {
-            "model": settings.GROQ_MODEL,
+            "model": model,
             "messages": messages,
             "temperature": kwargs.get("temperature", 0.7),
             "max_completion_tokens": kwargs.get("max_tokens", 512),
@@ -52,10 +52,21 @@ class GroqProvider:
         return ProviderResponse(
             text=message.content or "",
             provider="groq",
-            model=settings.GROQ_MODEL,
+            model=model,
             tool_calls=tool_calls,
             input_tokens=getattr(usage, "prompt_tokens", None),
             output_tokens=getattr(usage, "completion_tokens", None),
             finish_reason=response.choices[0].finish_reason,
             raw=response.model_dump(),
         )
+
+    async def complete(self, messages, **kwargs):
+        primary = settings.GROQ_MODEL
+        fallback = settings.GROQ_FALLBACK_MODEL
+
+        try:
+            return self._complete_with_model(primary, messages, **kwargs)
+        except Exception:
+            if not fallback or fallback == primary:
+                raise
+            return self._complete_with_model(fallback, messages, **kwargs)

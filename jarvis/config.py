@@ -7,11 +7,14 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    JARVIS_PROVIDER: str = "groq"
+
     GROQ_API_KEY: str = ""
-    GROQ_MODEL: str = "openai/gpt-oss-20b"
+    GROQ_MODEL: str = "openai/gpt-oss-120b"
+    GROQ_FALLBACK_MODEL: str = "llama-3.1-8b-instant"
 
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-2.5-flash"
+    GEMINI_MODEL: str = "models/gemini-flash-latest"
 
     REQUEST_TIMEOUT: float = 30.0
     PROVIDER_MAX_ATTEMPTS: int = 2
