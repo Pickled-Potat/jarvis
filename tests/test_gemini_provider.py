@@ -40,8 +40,8 @@ async def test_gemini_passes_tools_and_normalizes_function_calls(monkeypatch):
         _response(
             types.Part(
                 functionCall=types.FunctionCall(
-                    name="finish",
-                    args={"response": "Done."},
+                    name="terminal",
+                    args={"command": "pwd"},
                 )
             )
         )
@@ -55,26 +55,26 @@ async def test_gemini_passes_tools_and_normalizes_function_calls(monkeypatch):
 
     result = await provider.complete(
         [{"role": "system", "content": "Be useful."},
-         {"role": "user", "content": "Finish this."}],
+         {"role": "user", "content": "Run pwd."}],
         temperature=0,
         max_tokens=99,
         tools=[{
             "type": "function",
             "function": {
-                "name": "finish",
-                "description": "Finish.",
+                "name": "terminal",
+                "description": "Run a terminal command.",
                 "parameters": {
                     "type": "object",
-                    "properties": {"response": {"type": "string"}},
-                    "required": ["response"],
+                    "properties": {"command": {"type": "string"}},
+                    "required": ["command"],
                 },
             },
         }],
     )
 
-    assert result.tool_calls[0].tool == "finish"
-    assert result.tool_calls[0].arguments == {"response": "Done."}
-    assert models.request["config"].tools[0].function_declarations[0].name == "finish"
+    assert result.tool_calls[0].tool == "terminal"
+    assert result.tool_calls[0].arguments == {"command": "pwd"}
+    assert models.request["config"].tools[0].function_declarations[0].name == "terminal"
     assert models.request["config"].system_instruction == "Be useful."
 
 

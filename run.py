@@ -10,6 +10,7 @@ logger = get_logger("run")
 
 from jarvis.agent.loop import respond
 from jarvis.planning import GeminiPlanner
+from jarvis.providers.base import ProviderError
 from jarvis.router import route
 
 
@@ -49,9 +50,12 @@ async def main():
             print("\nJarvis >", result["response"])
             print()
 
+        except ProviderError as exc:
+            logger.warning("Provider failure shown to user: %s", exc)
+            print(f"\nJarvis > Model/provider error: {exc}\n")
         except Exception:
             logger.exception("Assistant crashed while processing request")
-            print("\nERROR - see logs/jarvis.log\n")
+            print("\nJarvis > Internal error - see logs/jarvis.log\n")
 
     logger.info("Jarvis shutdown")
 
