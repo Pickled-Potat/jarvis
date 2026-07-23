@@ -16,11 +16,11 @@ def test_ordinary_turn_uses_agent():
     )
 
 
-def test_explicit_plan_marks_turn_for_planning():
+def test_explicit_plan_stays_on_unified_agent_loop():
     assert route("plan organise my project migration") == Route(
         kind="agent",
-        provider="gemini",
-        needs_plan=True,
+        provider="groq",
+        needs_plan=False,
     )
 
 

@@ -20,9 +20,4 @@ def route(message: str) -> Route:
     directly to the terminal.
     """
     text = message.strip().lower()
-    needs_plan = text.startswith("think ") or text.startswith("plan ")
-
-    if needs_plan:
-        return Route(kind="agent", provider="groq", needs_plan=True)
-
     return Route(kind="agent", provider="groq", needs_plan=False)

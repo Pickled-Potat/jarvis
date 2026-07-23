@@ -25,8 +25,6 @@ class ProviderManager:
             max_attempts=settings.PROVIDER_MAX_ATTEMPTS,
         )
 
-    def planner(self) -> ProviderChain:
-        return self.chat(settings.JARVIS_PROVIDER)
 
 
 _manager = ProviderManager()
@@ -35,6 +33,3 @@ _manager = ProviderManager()
 def get_chat(name: str | None = None) -> ProviderChain:
     return _manager.chat(name or settings.JARVIS_PROVIDER)
 
-
-def get_planner() -> ProviderChain:
-    return _manager.planner()

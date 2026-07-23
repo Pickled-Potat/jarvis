@@ -9,7 +9,6 @@ setup_logging()
 logger = get_logger("run")
 
 from jarvis.agent.loop import respond
-from jarvis.planning import GeminiPlanner
 from jarvis.providers.base import ProviderError
 from jarvis.router import route
 
@@ -38,11 +37,9 @@ async def main():
 
         try:
             decision = route(msg)
-            plan = None
             result = await respond(
                 msg,
                 provider_name=decision.provider or "groq",
-                plan=plan,
             )
 
             logger.info("Assistant response generated")

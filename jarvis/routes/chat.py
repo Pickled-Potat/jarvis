@@ -15,9 +15,7 @@ class ChatRequest(BaseModel):
 async def chat_endpoint(request: ChatRequest):
     decision = route(request.message)
 
-    plan = None
     return await respond(
         request.message,
         provider_name=decision.provider or "groq",
-        plan=plan,
     )
