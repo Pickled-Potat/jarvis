@@ -1,4 +1,4 @@
-from tools.action_logger import log_action
+from jarvis.tools.action_logger import log_action
 
 log_action(
     "test",

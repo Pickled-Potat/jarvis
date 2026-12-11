@@ -21,25 +21,60 @@ You have a live browser and terminal.
 Rules:
 - Be concise and useful.
 - Use tools when needed.
+- CODEACT WEB AUTOMATION (PREFERRED): For complex web tasks (such as logging in, filling forms, extracting content, or solving web assignments like Isaac Physics), PREFER writing and executing Python Playwright scripts via the `terminal` tool instead of using `browser-use`. This is token-efficient and avoids rate limits. You can use the scripts in `jarvis/operator/` or write custom Playwright Python scripts.
+- VISUAL BROWSER AGENT ('act'): Use `browser` tool with `action='act'` only for simple quick browser tasks if needed.
+- You may return multiple tool calls in a single turn if they can be executed together.
 - Do not fake JSON.
-- After a browser tool result, inspect the returned browser state before choosing another browser action.
 - Prefer youtube_search for video/music tasks.
 - Prefer search_open_first for ordinary web searches where the first result is likely enough.
-- If the browser state already shows the right page, use click_text, type, press, back, forward, reload, read, state, or dismiss_popups instead of searching again.
-- Do not repeat the same browser action with the same arguments if the page has not changed.
+- The only valid browser tool name is "browser". Never call browser.exec or any dotted tool name.
 - If a terminal command already answers the question (pwd, ls, git status), answer from the output directly.
 """
 
-MAX_TOOL_ROUNDS = 6
+MAX_TOOL_ROUNDS = 15
+
+
+def _summarize_large_payload(text: str) -> str:
+    if len(text) <= 3000:
+        return text
+
+    try:
+        from jarvis.memory.compressor import get_compressor
+        compressor = get_compressor()
+        
+        if compressor and compressor.compressor:
+            logger.info("Compressing large payload locally (%d chars) using LLMLingua chunks", len(text))
+            chunk_size = 1500
+            chunks = [text[i:i+chunk_size] for i in range(0, len(text), chunk_size)]
+            compressed_chunks = []
+            for chunk in chunks:
+                try:
+                    res = compressor.compressor.compress_prompt(chunk, target_token=max(100, 750 // len(chunks)))
+                    compressed_chunks.append(res.get("compressed_prompt", chunk))
+                except Exception as exc:
+                    compressed_chunks.append(chunk[:500])
+            summary = "\n".join(compressed_chunks)
+            if summary != text:
+                return f"[Compressed Web Page Content]:\n{summary}"
+    except Exception as exc:
+        logger.warning("Local payload compression failed: %s", exc)
+
+    logger.info("Truncating large payload locally (%d chars) -> 3000 chars", len(text))
+    return f"[Truncated Web Page Content]:\n{text[:3000]}...\n[End of truncated content]"
 
 
 def _tool_result_text(result: Any) -> str:
     if isinstance(result, str):
-        return result
-    try:
-        return json.dumps(result, ensure_ascii=False)
-    except Exception:
-        return repr(result)
+        text = result
+    else:
+        try:
+            text = json.dumps(result, ensure_ascii=False)
+        except Exception:
+            text = repr(result)
+
+    if len(text) > 1500:
+        return _summarize_large_payload(text)
+    return text
 
 
 def _round_limit_message(tool_trace: list[dict[str, Any]]) -> str:
@@ -120,6 +155,7 @@ async def respond(
     vision=None,
     memory=None,
     browser=None,
+    history=None,
 ):
     total_start = time.perf_counter()
     chat = chat or get_chat(provider_name)
@@ -154,6 +190,7 @@ async def respond(
             if plan is not None
             else []
         ),
+        *list(history or []),
         {"role": "user", "content": message},
     ]
 
@@ -232,8 +269,6 @@ async def respond(
             "content": response.text or "",
             "tool_calls": assistant_tool_calls,
         }
-        if response.native_message is not None:
-            assistant_message["native_message"] = response.native_message
 
         messages.append(assistant_message)
 
@@ -313,5 +348,18 @@ async def respond(
             "response": final_text,
         }
     finally:
-        if owns_browser:
+        lower_msg = (message or "").lower()
+        close_requested = any(
+            phrase in lower_msg
+            for phrase in (
+                "close browser",
+                "close the browser",
+                "close tab",
+                "close the tab",
+                "quit browser",
+                "exit browser",
+            )
+        )
+
+        if owns_browser and close_requested:
             await browser.close()

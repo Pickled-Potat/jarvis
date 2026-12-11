@@ -1,0 +1,10 @@
+[
+  {
+    "task_id": "smoke-task",
+    "step_index": 1,
+    "step_label": "page_load",
+    "url": "https://example.com/",
+    "path": "evidence/smoke-task/001_page_load.png",
+    "timestamp": "2026-07-23T18:12:33.054734+00:00"
+  }
+]

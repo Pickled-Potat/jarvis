@@ -7,6 +7,12 @@ async def run(browser: Browser, arguments):
     if action == "open":
         return await browser.open(arguments["url"])
 
+    if action == "navigate":
+        return await browser.navigate(arguments["url"])
+
+    if action == "navigate":
+        return await browser.navigate(arguments["url"])
+
     if action == "search":
         return await browser.search(arguments["query"])
 
@@ -22,8 +28,6 @@ async def run(browser: Browser, arguments):
     if action == "click":
         return await browser.click(arguments["selector"])
 
-    if action == "click_text":
-        return await browser.click_text(arguments["text"])
 
     if action == "type":
         return await browser.type(arguments["selector"], arguments["text"])
@@ -46,6 +50,24 @@ async def run(browser: Browser, arguments):
     if action == "read":
         return await browser.read(arguments.get("selector", "body"))
 
+    if action == "extract_page_content":
+        return await browser.extract_page_content()
+
+    if action == "act":
+        return await browser.act(arguments["instruction"])
+
+    if action == "get_session_state":
+        return await browser.get_session_state(
+            arguments.get("path"),
+            arguments.get("name"),
+        )
+
+    if action == "load_session_state":
+        return await browser.load_session_state(
+            arguments.get("path"),
+            arguments.get("name"),
+        )
+
     if action == "state":
         return await browser.state()
 
@@ -55,5 +77,30 @@ async def run(browser: Browser, arguments):
 
     if action == "screenshot":
         return await browser.screenshot(arguments.get("path", "page.png"))
+
+    if action == "capture_evidence":
+        return await browser.capture_evidence(
+            arguments["task_id"],
+            arguments["step_index"],
+            arguments["step_label"],
+        )
+
+    if action == "verify":
+        return await browser.verify(
+            arguments["status"],
+            arguments["evidence_text"],
+            arguments.get("screenshot_paths"),
+            arguments.get("notes", ""),
+        )
+
+    if action == "retry_status":
+        return await browser.retry_status(
+            arguments["status"],
+            arguments["retries_used"],
+            arguments.get("max_retries", 2),
+        )
+
+    if action == "submit":
+        return await browser.submit(arguments.get("approved", False))
 
     raise RuntimeError(action)

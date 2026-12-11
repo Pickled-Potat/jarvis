@@ -49,9 +49,6 @@ _BROWSER_ACTIONS = {
     ),
     "open_first_result": _action_schema("open_first_result"),
     "click": _action_schema("click", {"selector": {"type": "string"}}, ["selector"]),
-    "click_text": _action_schema(
-        "click_text", {"text": {"type": "string"}}, ["text"]
-    ),
     "type": _action_schema(
         "type",
         {"selector": {"type": "string"}, "text": {"type": "string"}},
@@ -66,6 +63,7 @@ _BROWSER_ACTIONS = {
     "state": _action_schema("state"),
     "dismiss_popups": _action_schema("dismiss_popups"),
     "screenshot": _action_schema("screenshot", {"path": {"type": "string"}}),
+    "act": _action_schema("act", {"instruction": {"type": "string"}}, ["instruction"]),
 }
 
 _FILESYSTEM_ACTIONS = {

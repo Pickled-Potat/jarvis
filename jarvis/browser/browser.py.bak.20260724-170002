@@ -1,0 +1,483 @@
+from __future__ import annotations
+
+from pathlib import Path
+from urllib.parse import quote_plus
+from playwright.async_api import async_playwright
+
+from jarvis.debug import get_logger
+from jarvis.operator.evidence import append_metadata, screenshot_path
+from jarvis.operator.approval_gate import gate_decision
+from jarvis.operator.retry_policy import retry_decision
+from jarvis.operator.session_store import session_path
+from jarvis.operator.verification import make_verdict
+
+logger = get_logger(__name__)
+
+
+class Browser:
+    def __init__(self):
+        self.playwright = None
+        self.browser = None
+        self.context = None
+        self.page = None
+        self._storage_state_path = None
+
+    def _site(self) -> str:
+        if not self.page or self.page.is_closed():
+            return "closed"
+        url = (self.page.url or "").lower()
+        if "youtube.com" in url:
+            return "youtube"
+        if "duckduckgo.com" in url:
+            return "duckduckgo"
+        if "google.com" in url:
+            return "google"
+        if "github.com" in url:
+            return "github"
+        if "isaacphysics" in url:
+            return "isaacphysics"
+        return "generic"
+
+    def _hints(self) -> list[str]:
+        site = self._site()
+        if site == "youtube":
+            return ["search_box", "video_results", "click_text", "press", "read", "state", "act", "extract_page_content"]
+        if site in {"duckduckgo", "google"}:
+            return ["search_box", "results", "click_text", "press", "read", "state", "act", "extract_page_content"]
+        if site == "github":
+            return ["links", "click_text", "read", "press", "state", "act", "extract_page_content"]
+        if site == "isaacphysics":
+            return ["forms", "buttons", "inputs", "read", "state", "act", "extract_page_content"]
+        return ["click_text", "press", "read", "state", "act", "extract_page_content"]
+
+    async def _page_text(self, limit: int = 5000) -> str:
+        if not self.page or self.page.is_closed():
+            return ""
+        try:
+            text = await self.page.locator("body").inner_text(timeout=3000)
+            return text[:limit]
+        except Exception:
+            return ""
+
+    async def _dismiss_common_popups(self) -> bool:
+        if not self.page or self.page.is_closed():
+            return False
+
+        selectors = [
+            "button:has-text('Accept all')",
+            "button:has-text('Accept')",
+            "button:has-text('I agree')",
+            "button:has-text('Agree')",
+            "button:has-text('Reject all')",
+            "button:has-text('Got it')",
+            "button:has-text('No thanks')",
+            "button:has-text('Close')",
+            "tp-yt-paper-button:has-text('Accept all')",
+            "tp-yt-paper-button:has-text('I agree')",
+        ]
+
+        for selector in selectors:
+            try:
+                loc = self.page.locator(selector)
+                if await loc.count() > 0:
+                    logger.info("dismiss popup via %s", selector)
+                    await loc.first.click(timeout=1500, force=True)
+                    await self.page.wait_for_timeout(400)
+                    return True
+            except Exception:
+                pass
+        return False
+
+    async def start(self):
+        healthy = self.browser and self.context and self.page and not self.page.is_closed()
+        if healthy:
+            return
+
+        logger.info("starting browser")
+
+        try:
+            if self.context:
+                await self.context.close()
+        except Exception:
+            pass
+
+        try:
+            if self.browser:
+                await self.browser.close()
+        except Exception:
+            pass
+
+        try:
+            if self.playwright:
+                await self.playwright.stop()
+        except Exception:
+            pass
+
+        self.playwright = await async_playwright().start()
+        self.browser = await self.playwright.chromium.launch(headless=False)
+
+        context_kwargs = {}
+        if self._storage_state_path and Path(self._storage_state_path).exists():
+            context_kwargs["storage_state"] = self._storage_state_path
+
+        self.context = await self.browser.new_context(**context_kwargs)
+        self.page = await self.context.new_page()
+        logger.info("browser ready")
+
+    async def state(self) -> dict:
+        await self.start()
+        try:
+            title = await self.page.title()
+        except Exception:
+            title = ""
+        try:
+            url = self.page.url
+        except Exception:
+            url = ""
+
+        return {
+            "title": title,
+            "url": url,
+            "site": self._site(),
+            "hints": self._hints(),
+            "text": await self._page_text(),
+        }
+
+    async def navigate(self, url: str):
+        await self.start()
+        if "://" not in url:
+            url = "https://" + url
+        logger.info("goto %s", url)
+        await self.page.goto(url, wait_until="domcontentloaded")
+        await self.page.wait_for_timeout(500)
+        await self._dismiss_common_popups()
+        return await self.state()
+
+    async def open(self, url: str):
+        return await self.navigate(url)
+
+    async def search(self, query: str):
+        return await self.open("https://duckduckgo.com/?q=" + quote_plus(query))
+
+    async def open_first_result(self):
+        await self.start()
+        selectors = [
+            "a[data-testid='result-title-a']",
+            "article a[href]",
+            "main a[href]",
+            "a#video-title",
+            "ytd-video-renderer a#video-title",
+            "ytd-video-renderer a#thumbnail",
+        ]
+        await self._dismiss_common_popups()
+
+        for selector in selectors:
+            try:
+                loc = self.page.locator(selector)
+                if await loc.count() == 0:
+                    continue
+                await loc.first.click(timeout=2500, force=True)
+                await self.page.wait_for_timeout(800)
+                await self._dismiss_common_popups()
+                return await self.state()
+            except Exception:
+                continue
+
+        return await self.state()
+
+    async def search_open_first(self, query: str):
+        await self.search(query)
+        await self.page.wait_for_timeout(700)
+        return await self.open_first_result()
+
+    async def youtube_search(self, query: str):
+        await self.open("https://www.youtube.com/results?search_query=" + quote_plus(query))
+        await self.page.wait_for_timeout(1200)
+        return await self.open_first_result()
+
+    async def click(self, selector: str):
+        await self.start()
+        await self._dismiss_common_popups()
+        logger.info("click %s", selector)
+        await self.page.click(selector, timeout=5000, force=True)
+        return await self.state()
+
+    async def click_text(self, text: str):
+        await self.start()
+        await self._dismiss_common_popups()
+        logger.info("click_text %s", text)
+        loc = self.page.get_by_text(text, exact=False).first
+        await loc.click(timeout=5000, force=True)
+        return await self.state()
+
+    async def type(self, selector: str, text: str):
+        await self.start()
+        await self._dismiss_common_popups()
+        logger.info("type selector=%s text=%r", selector, text)
+        await self.page.fill(selector, text)
+        return await self.state()
+
+    async def press(self, key: str):
+        await self.start()
+        logger.info("press %s", key)
+        await self.page.keyboard.press(key)
+        return await self.state()
+
+    async def wait(self, ms: int = 1000):
+        await self.start()
+        logger.info("wait %sms", ms)
+        await self.page.wait_for_timeout(ms)
+        return await self.state()
+
+    async def back(self):
+        await self.start()
+        logger.info("back")
+        await self.page.go_back()
+        await self.page.wait_for_timeout(300)
+        return await self.state()
+
+    async def forward(self):
+        await self.start()
+        logger.info("forward")
+        await self.page.go_forward()
+        await self.page.wait_for_timeout(300)
+        return await self.state()
+
+    async def reload(self):
+        await self.start()
+        logger.info("reload")
+        await self.page.reload()
+        await self.page.wait_for_timeout(500)
+        return await self.state()
+
+    async def read(self, selector: str = "body"):
+        await self.start()
+        await self._dismiss_common_popups()
+        logger.info("read %s", selector)
+
+        try:
+            text = await self.page.locator(selector).first.inner_text(timeout=5000)
+        except Exception:
+            text = await self.page.locator("body").inner_text(timeout=5000)
+
+        return {
+            "title": await self.page.title(),
+            "url": self.page.url,
+            "site": self._site(),
+            "hints": self._hints(),
+            "text": text[:6000],
+        }
+
+    async def extract_page_content(self):
+        await self.start()
+        await self._dismiss_common_popups()
+
+        title = ""
+        try:
+            title = await self.page.title()
+        except Exception:
+            pass
+
+        text = await self._page_text(limit=8000)
+
+        links = []
+        buttons = []
+        inputs = []
+
+        try:
+            links = await self.page.locator("a").evaluate_all(
+                """els => els.slice(0, 20).map(el => ({
+                    text: (el.innerText || '').trim().slice(0, 120),
+                    href: el.href || ''
+                }))"""
+            )
+        except Exception:
+            pass
+
+        try:
+            buttons = await self.page.locator("button").evaluate_all(
+                """els => els.slice(0, 20).map(el => ({
+                    text: (el.innerText || '').trim().slice(0, 120)
+                }))"""
+            )
+        except Exception:
+            pass
+
+        try:
+            inputs = await self.page.locator("input, textarea").evaluate_all(
+                """els => els.slice(0, 20).map(el => ({
+                    name: el.name || '',
+                    type: el.type || '',
+                    placeholder: el.placeholder || ''
+                }))"""
+            )
+        except Exception:
+            pass
+
+        return {
+            "title": title,
+            "url": self.page.url,
+            "site": self._site(),
+            "hints": self._hints(),
+            "text": text,
+            "links": links,
+            "buttons": buttons,
+            "inputs": inputs,
+        }
+
+    async def act(self, instruction: str):
+        await self.start()
+        await self._dismiss_common_popups()
+        logger.info("act %s", instruction)
+
+        try:
+            from browser_use import Agent
+
+            agent = Agent(
+                task=instruction,
+                browser_session=self.browser,
+                llm=None,
+                enable_planning=False,
+                use_thinking=False,
+                use_vision=True,
+                max_actions_per_step=5,
+                max_failures=3,
+            )
+
+            result = await agent.run()
+            return {
+                "ok": True,
+                "instruction": instruction,
+                "result": str(result)[:4000],
+                "state": await self.state(),
+            }
+        except Exception as e:
+            logger.exception("browser-use act failed")
+            return {
+                "ok": False,
+                "instruction": instruction,
+                "error": str(e),
+                "state": await self.state(),
+            }
+
+    async def get_session_state(self, path: str | None = None, name: str | None = None):
+        await self.start()
+
+        if path is None:
+            path = str(session_path(name or "default"))
+
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        await self.context.storage_state(path=path)
+        self._storage_state_path = path
+        return {"ok": True, "path": path}
+
+    async def load_session_state(self, path: str | None = None, name: str | None = None):
+        if path is None:
+            path = str(session_path(name or "default"))
+
+        exists = Path(path).exists()
+        self._storage_state_path = path if exists else None
+
+        if self.context:
+            try:
+                await self.context.close()
+            except Exception:
+                pass
+            self.context = None
+            self.page = None
+
+        await self.start()
+        return {"ok": exists, "path": path}
+
+    async def screenshot(self, path: str = "page.png"):
+        await self.start()
+        await self._dismiss_common_popups()
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        logger.info("screenshot %s", path)
+        image_bytes = await self.page.screenshot(path=path, full_page=True)
+        return {
+            "file": path,
+            "image_bytes": image_bytes,
+            "title": await self.page.title(),
+            "url": self.page.url,
+            "site": self._site(),
+            "hints": self._hints(),
+        }
+
+    async def capture_evidence(self, task_id: str, step_index: int, step_label: str):
+        await self.start()
+        await self._dismiss_common_popups()
+
+        path = screenshot_path(task_id, step_index, step_label)
+        path.parent.mkdir(parents=True, exist_ok=True)
+
+        logger.info("capture_evidence %s %s %s", task_id, step_index, step_label)
+        await self.page.screenshot(path=str(path), full_page=True)
+
+        record = {
+            "task_id": task_id,
+            "step_index": step_index,
+            "step_label": step_label,
+            "url": self.page.url,
+            "path": str(path),
+        }
+        append_metadata(task_id, record)
+
+        return {
+            "ok": True,
+            "task_id": task_id,
+            "step_index": step_index,
+            "step_label": step_label,
+            "path": str(path),
+            "url": self.page.url,
+        }
+
+
+    async def verify(
+        self,
+        status: str,
+        evidence_text: str,
+        screenshot_paths: list[str] | None = None,
+        notes: str = "",
+    ):
+        verdict = make_verdict(status, evidence_text, screenshot_paths, notes)
+        return {
+            "ok": True,
+            "verdict": verdict,
+        }
+
+    async def retry_status(self, status: str, retries_used: int, max_retries: int = 2):
+        decision = retry_decision(status, retries_used, max_retries)
+        return {
+            "ok": True,
+            "decision": decision,
+        }
+
+    async def submit(self, approved: bool = False):
+        gate = gate_decision("submit", approved)
+
+        if not gate["allowed"]:
+            return {
+                "ok": False,
+                "blocked": True,
+                "gate": gate,
+            }
+
+        return {
+            "ok": True,
+            "blocked": False,
+            "gate": gate,
+            "state": await self.state(),
+        }
+
+    async def close(self):
+        for resource, method in (
+            (self.context, "close"),
+            (self.browser, "close"),
+            (self.playwright, "stop"),
+        ):
+            if resource is not None:
+                try:
+                    await getattr(resource, method)()
+                except Exception:
+                    pass

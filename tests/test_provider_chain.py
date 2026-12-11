@@ -54,3 +54,15 @@ async def test_chain_logs_each_failed_attempt(caplog):
 
     assert "attempt=1/2" in caplog.text
     assert "attempt=2/2" in caplog.text
+
+
+async def test_chain_falls_back_to_secondary_provider():
+    bad_primary = AlwaysFailingProvider()
+    good_fallback = FailingThenWorkingProvider()
+    good_fallback.calls = 1  # will succeed immediately on first call
+    chain = ProviderChain(bad_primary, "groq", good_fallback, "gemini", max_attempts=2)
+
+    res = await chain.complete([])
+    assert res.text == "ok"
+    assert bad_primary.calls == 2
+

@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import json
 
-from groq import Groq
+from groq import BadRequestError, Groq
 
 from jarvis.config import settings
 from jarvis.providers.base import ProviderResponse, ToolCall
 
-client = Groq(api_key=settings.GROQ_API_KEY)
+client = Groq(api_key=settings.GROQ_API_KEY, max_retries=0)
 
 
 class GroqProvider:
@@ -66,7 +66,7 @@ class GroqProvider:
 
         try:
             return self._complete_with_model(primary, messages, **kwargs)
-        except Exception:
+        except Exception as exc:
             if not fallback or fallback == primary:
                 raise
             return self._complete_with_model(fallback, messages, **kwargs)

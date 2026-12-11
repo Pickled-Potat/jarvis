@@ -8,14 +8,22 @@ version = "0.1.0"
 description = "Jarvis assistant"
 requires-python = ">=3.14"
 dependencies = [
+  "browser-use",
   "fastapi",
   "google-genai",
   "groq",
   "httpx",
+  "keyboard",
+  "langchain-google-genai",
+  "langchain-groq",
+  "llmlingua",
   "mcp",
+  "openvino",
+  "openvino-genai",
   "playwright",
   "pydantic",
   "pydantic-settings",
+  "sounddevice",
   "uvicorn",
 ]
 
